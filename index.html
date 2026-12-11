@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0f121a"><title>Pooya Crypto Lab</title>
+<style>
+:root{--bg:#0f121a;--panel:#1c212e;--text:#e6eefa;--muted:#94a3bc;--green:#26bf80;--red:#ed4d59;--blue:#408cff;--amber:#f2b333}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--text);font:14px/1.4 Roboto,system-ui,sans-serif}
+body{max-width:720px;margin:auto;padding:10px 10px 84px}
+h1{font-size:22px;margin:4px 0 10px}
+.row{display:flex;gap:6px;margin:6px 0}.scroll{overflow-x:auto;scrollbar-width:none}.scroll .pill{flex:0 0 auto;min-width:70px}
+.pill,.act{border:0;border-radius:14px;background:var(--panel);color:var(--muted);padding:11px 6px;font:inherit;cursor:pointer;flex:1}
+.pill.on{background:color-mix(in srgb,var(--c,var(--green)) 30%,var(--panel));color:var(--text);outline:2px solid var(--c,var(--green))}
+.act{color:var(--text);font-weight:700;padding:14px 4px;background:color-mix(in srgb,var(--c,#566) 35%,var(--panel))}.act:disabled{opacity:.5}
+canvas{width:100%;height:240px;background:var(--panel);border-radius:14px;display:block}
+.status{background:var(--panel);border-radius:12px;padding:9px 12px;margin:8px 0;color:var(--muted);border-left:4px solid var(--blue)}
+.status.busy{border-color:var(--amber)}.status.ok{border-color:var(--green)}.status.err{border-color:var(--red);color:var(--red)}
+.card{background:var(--panel);border-radius:16px;padding:14px;margin:8px 0;border-top:3px solid var(--c,var(--muted))}
+.top{display:flex;justify-content:space-between;align-items:center}.big{font-size:30px;font-weight:700}.m{color:var(--muted);font-size:12px}.s{color:var(--muted);font-size:10.5px;margin-top:8px}
+.pb{height:9px;background:#0f121a;border-radius:6px;position:relative;margin:3px 0 10px}.pb i{display:block;height:100%;border-radius:6px}.pb u{position:absolute;top:-3px;width:2px;height:15px;background:#fff}
+.g{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:10px 0}.t{background:#0f121a;border-radius:10px;padding:8px}.t b{display:block;font-size:15px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.chip{border-radius:12px;padding:4px 10px;font-size:11px;font-weight:700;background:color-mix(in srgb,var(--c) 25%,#0f121a);color:var(--c)}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;gap:4px;padding:6px 6px calc(10px + env(safe-area-inset-bottom));background:var(--bg);max-width:720px;margin:auto}
+nav button{flex:1;border:0;border-radius:12px;background:var(--panel);color:var(--muted);font-size:10px;padding:11px 0}
+nav button.on{background:color-mix(in srgb,var(--green) 30%,var(--panel));color:var(--text);outline:2px solid var(--green)}nav button:disabled{opacity:.4}
+</style></head><body>
+<h1>POOYA CRYPTO LAB</h1>
+<div class="row" id="coins"></div>
+<canvas id="ch"></canvas>
+<div class="status" id="st">Starting...</div>
+<div class="row" id="risks"></div>
+<div class="row scroll" id="modes"></div>
+<div class="row">
+<button class="act" style="--c:var(--green);flex:1.5" id="bP">PREDICT</button>
+<button class="act" style="--c:var(--blue)" id="bB">BACKTEST</button>
+<button class="act" id="bR">REFRESH</button>
+<button class="act" style="--c:var(--amber)" id="bC">CONSENSUS</button></div>
+<div id="res"></div>
+<nav><button class="on">PREDICT</button><button disabled>CANDLES</button><button disabled>HISTORY</button><button disabled>SETTINGS</button><button disabled>SENTIMENT</button><button disabled>PAPER</button></nav>
+<script>
+const $=id=>document.getElementById(id),C={green:'#26bf80',red:'#ed4d59',blue:'#408cff',amber:'#f2b333',muted:'#94a3bc',text:'#e6eefa'};
+const S={sym:'BTC/USDT',risk:'mid',tf:'1h',bt:{},busy:false};let cfg,candles=null;
+const fp=v=>v>=10?v.toLocaleString('en',{minimumFractionDigits:2,maximumFractionDigits:2}):v.toFixed(4);
+const st=(t,k='')=>{$('st').textContent=t;$('st').className='status '+k};
+const sgn=(v,d=2)=>(v>=0?'+':'')+v.toFixed(d);
+const col=s=>s==1?C.green:s==-1?C.red:C.muted, word=s=>s==1?'LONG':s==-1?'SHORT':'NO TRADE';
+async function api(path,body){const r=await fetch(path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{});const j=await r.json();if(!r.ok)throw new Error(j.error||r.status);return j}
+async function run(path,label){ // start job, poll until done
+  if(S.busy)return;S.busy=true;['bP','bB','bC'].forEach(i=>$(i).disabled=true);st(label,'busy');
+  try{const {id}=await api(path,{sym:S.sym,risk:S.risk,tf:S.tf});
+    for(;;){await new Promise(r=>setTimeout(r,1500));const j=await api('/api/job/'+id);
+      if(j.state=='running')continue;if(j.state=='error')throw new Error(j.error);return j.result}}
+  catch(e){st(label.split(' ')[0]+' error: '+e.message,'err');return null}
+  finally{S.busy=false;['bP','bB','bC'].forEach(i=>$(i).disabled=false)}}
+function pills(el,items,get,set,mk){el.innerHTML='';items.forEach(it=>{const b=document.createElement('button');b.className='pill'+(get()==it.k?' on':'');b.textContent=it.t;if(it.c)b.style.setProperty('--c',it.c);
+  b.onclick=()=>{set(it.k);[...el.children].forEach(x=>x.classList.remove('on'));b.classList.add('on');mk&&mk()};el.appendChild(b)})}
+function tile(l,v,c=C.text){return `<div class="t"><span class="m">${l}</span><b style="color:${c}">${v}</b></div>`}
+function bar(p,base,c){return `<div class="pb"><i style="width:${p*100}%;background:${c}"></i><u style="left:${base*100}%"></u></div>`}
+function empty(){$('res').innerHTML='<div class="card" style="text-align:center"><b style="font-size:16px">No result yet</b><div class="m">Press PREDICT for a signal, or BACKTEST to test it on history.</div></div>'}
+function draw(){const cv=$('ch'),d=devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;cv.width=w*d;cv.height=h*d;const x=cv.getContext('2d');x.scale(d,d);x.clearRect(0,0,w,h);
+  if(!candles)return;const c=candles.c,lo=Math.min(...c.map(k=>k[3])),hi=Math.max(...c.map(k=>k[2])),pad=(hi-lo)*.06||1,y=v=>h-14-(v-lo+pad)/(hi-lo+2*pad)*(h-28),bw=w/c.length;
+  c.forEach((k,i)=>{const up=k[4]>=k[1],cc=up?C.green:C.red,cx=i*bw+bw/2;x.strokeStyle=x.fillStyle=cc;x.beginPath();x.moveTo(cx,y(k[2]));x.lineTo(cx,y(k[3]));x.stroke();
+    const t=y(Math.max(k[1],k[4])),bh=Math.max(1,Math.abs(y(k[1])-y(k[4])));x.fillRect(cx-bw*.35,t,bw*.7,bh)});
+  x.strokeStyle=C.amber;x.beginPath();c.forEach((k,i)=>i?x.lineTo(i*bw+bw/2,y(k[5])):x.moveTo(bw/2,y(k[5])));x.stroke();
+  const L=c[c.length-1][4];x.strokeStyle=C.blue;x.setLineDash([4,4]);x.beginPath();x.moveTo(0,y(L));x.lineTo(w,y(L));x.stroke();x.setLineDash([]);x.fillStyle=C.blue;x.font='11px sans-serif';x.fillText(fp(L),4,y(L)-4)}
+async function load(force){st(`Loading ${S.sym} candles...`,'busy');
+  try{const sym=S.sym,tf=S.tf,j=await api(`/api/candles?sym=${encodeURIComponent(sym)}&tf=${tf}${force?'&force=1':''}`);if(sym!=S.sym||tf!=S.tf)return;candles=j;draw();
+    st(`${sym} ${tf}   last ${fp(j.last)}   24h ${sgn(j.ch24)}%   (${j.n} candles, ${j.full?'history ready':'loading full history...'})`);
+    if(!j.full)setTimeout(()=>sym==S.sym&&tf==S.tf&&load(),4000)}catch(e){st('Download error: '+e.message,'err')}}
+function showPred(d){const r=d.r,cl=col(r.side),coin=d.sym.split('/')[0],bt=S.bt[[d.sym,d.tf,d.risk]],mv=r.move;
+  const bars=[['LONG WIN',r.p_up,r.base_u,C.green],['SHORT WIN',r.p_dn,r.base_d,C.red]].map(([n,p,b,c])=>`<div class="top m"><span>${n}: target ${mv.toFixed(2)}% before stop (normal ${(b*100).toFixed(0)}%)</span><b style="color:${c}">${(p*100).toFixed(0)}%</b></div>${bar(p,b,c)}`).join('');
+  $('res').innerHTML=`<div class="card" style="--c:${cl}"><div class="top"><span class="big" style="color:${cl}">${word(r.side)}</span><span class="m">${coin} | next ${d.mode}</span></div>
+  <div>Expected <b style="color:${r.er>0?C.green:r.er<0?C.red:C.muted}">${sgn(r.er)}%</b> to ${fp(r.target)} <span class="m">now ${fp(r.price)}</span></div>${bars}
+  ${r.side?`<div class="g">${tile('STOP',fp(r.sl),C.red)}${tile('TARGET',fp(r.tp),C.green)}${tile('RISK',(r.risk*100).toFixed(1)+'%')}</div>`:''}
+  ${!r.side&&r.reasons?`<div style="color:${C.amber};font-size:12px">Why no trade: ${r.reasons.join('; ')}</div>`:''}
+  <div class="chips"><span class="chip" style="--c:${bt?C[bt[1]]:C.muted}">BACKTEST: ${bt?bt[0]:'NOT RUN'}</span></div>
+  <div class="s">data until ${new Date(r.t).toISOString().slice(0,16).replace('T',' ')} UTC | trained on ${r.pool||1} coin(s), ${r.n_train||0} rows | model: ${r.gbm||'?'} | funding: ${r.fund?'on':'off'}</div></div>`}
+function showBT(d){const r=d.r,n=r.n,nl=r.long.n,ns=r.short.n,best=r.auc_up>=r.auc_dn?'up':'dn',win=(nl*r.long.win+ns*r.short.win)/Math.max(1,nl+ns),pf=r.pf,A=a=>a>=.55?C.green:a>=.52?C.amber:C.muted;
+  S.bt[[d.sym,d.tf,d.risk]]=[d.grade,d.color];const gc=C[d.color],ret=n?sgn(r.ret,1)+'%':'—';
+  const pft=!n?'—':pf=='inf'?'inf':pf.toFixed(2),pfc=!n?C.text:pf=='inf'||pf>=1.2?C.green:pf>=1?C.amber:C.red;
+  const chips=[n&&n<30?[`ONLY ${n} TRADES: TOO FEW`,C.amber]:null,n?(r.ret>r.bh?['BEATS BUY & HOLD',C.green]:['BELOW BUY & HOLD',C.muted]):['NO TRADES PASSED THE FILTER',C.muted],[`LONG ${nl} | SHORT ${ns}`,C.blue]].filter(Boolean);
+  let eq='';if(d.eq&&d.eq.length>1){const e=d.eq,lo=Math.min(...e),hi=Math.max(...e),p=e.map((v,i)=>`${i/(e.length-1)*300},${58-(v-lo)/((hi-lo)||1)*54}`).join(' ');eq=`<div class="m">EQUITY</div><svg viewBox="0 0 300 60" style="width:100%;height:70px"><polyline points="${p}" fill="none" stroke="${C.blue}" stroke-width="1.5"/></svg>`}
+  $('res').innerHTML=`<div class="card" style="--c:${gc}"><div class="top"><span class="big" style="font-size:26px;color:${gc}">${d.grade}</span><span class="m">${d.sym.split('/')[0]} | ${d.mode} | ${d.risk} risk</span></div><div class="g">
+  ${tile('AUC UP',r.auc_up.toFixed(3),A(r.auc_up))}${tile('AUC DOWN',r.auc_dn.toFixed(3),A(r.auc_dn))}${tile('CORRELATION',sgn(r.ic,3))}
+  ${tile('RETURN',ret,n?(r.ret>0?C.green:C.red):C.muted)}${tile('BUY & HOLD',sgn(r.bh,1)+'%')}${tile('MAX DRAWDOWN',n?r.dd.toFixed(1)+'%':'—',n?C.red:C.muted)}
+  ${tile('TRADES',n)}${tile('WIN RATE',n?win.toFixed(0)+'%':'—',n?(win>=50?C.green:C.amber):C.muted)}${tile('PROFIT FACTOR',pft,pfc)}
+  ${tile('FINAL 15% RET',r.n_fin?sgn(r.ret_fin,1)+'%':'—',r.n_fin?(r.ret_fin>0?C.green:C.red):C.muted)}${tile('FINAL TRADES',r.n_fin)}${tile('BRIER SKILL',sgn(r['brier_'+best],3),r['brier_'+best]>.005?C.green:C.muted)}</div>
+  <div class="chips">${chips.map(c=>`<span class="chip" style="--c:${c[1]}">${c[0]}</span>`).join('')}</div>${eq}
+  <div class="s">costs ${cfg.cost.toFixed(2)}% per round trip included | AUC & trades measured before the final 15% | pooled ${r.pool||1} coin(s) | model: ${r.gbm||'?'} | funding: ${r.fund?'on':'off'}</div>
+  <div class="s">You are testing many coin/timeframe/risk combinations: some will look good by luck. Treat PROMISING as a hypothesis for paper trading, not as proof. Not financial advice.</div></div>`}
+function showCons(d){const cl=d.kind=='CONSENSUS'?col(d.side):d.kind=='LEAN'?C.amber:C.muted,w=({CONSENSUS:'CONSENSUS',LEAN:'LEAN',NONE:'NO CONSENSUS'})[d.kind]+(d.side?(d.side==1?' LONG':' SHORT'):''),ref=d.items.find(i=>d.side&&i.r.side==d.side);
+  $('res').innerHTML=`<div class="card" style="--c:${cl}"><div class="top"><span class="big" style="font-size:22px;color:${cl}">${w}</span><span class="m">${d.sym.split('/')[0]} | ${d.risk} risk</span></div>
+  ${d.items.map(i=>{const bt=S.bt[[d.sym,i.tf,d.risk]];return `<div style="margin:6px 0"><b>${i.tf}</b> > ${i.mode}: <b style="color:${col(i.r.side)}">${word(i.r.side)}</b> long win ${(i.r.p_up*100).toFixed(0)}% | short win ${(i.r.p_dn*100).toFixed(0)}% <span class="m">${bt?'backtest: '+bt[0]:'backtest: not run'}</span></div>`}).join('')}
+  ${ref?`<div class="g">${tile('STOP',fp(ref.r.sl),C.red)}${tile('TARGET',fp(ref.r.tp),C.green)}${tile('FROM',ref.tf)}</div>`:''}
+  <div class="s">CONSENSUS = every timeframe passed its own filters in the same direction. LEAN = two agree, none opposed. The combination itself is NOT backtested, so check each timeframe's BACKTEST grade. Not financial advice.</div></div>`}
+$('bP').onclick=async()=>{const s=S.sym,r=await run('/api/predict',`Predicting ${s.split('/')[0]}...`);if(!r)return;if(r.r.err)return st('Prediction error: '+r.r.err,'err');showPred(r);st(`${s} prediction ready`,'ok');load()};
+$('bB').onclick=async()=>{const s=S.sym,r=await run('/api/backtest','Backtesting '+s+'...');if(!r)return;if(r.r.err)return st('Backtest error: '+r.r.err,'err');showBT(r);st(`${s} backtest finished`,'ok')};
+$('bC').onclick=async()=>{const s=S.sym,r=await run('/api/consensus',`Consensus ${s}: loading 1h, 4h and 1d (first run downloads data)...`);if(!r)return;showCons(r);st(`${s} consensus ready: ${r.kind} ${word(r.side)=='NO TRADE'?'':word(r.side)}`.trim(),'ok')};
+$('bR').onclick=()=>load(true);
+addEventListener('resize',draw);
+(async()=>{cfg=await api('/api/config');
+  pills($('coins'),cfg.symbols.map(s=>({k:s,t:s.split('/')[0]})),()=>S.sym,k=>S.sym=k,()=>{empty();candles=null;draw();load()});
+  const rc={low:C.green,mid:C.amber,high:C.red},rn={low:'LOW RISK',mid:'MEDIUM',high:'HIGH RISK'};
+  pills($('risks'),Object.keys(cfg.risks).map(k=>({k,t:rn[k],c:rc[k]})),()=>S.risk,k=>S.risk=k);
+  pills($('modes'),cfg.modes.map(m=>({k:m.tf,t:m.label})),()=>S.tf,k=>S.tf=k,()=>{empty();candles=null;draw();load()});
+  empty();load();setInterval(()=>!S.busy&&load(),30000)})();
+</script></body></html>

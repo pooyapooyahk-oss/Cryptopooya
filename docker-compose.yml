@@ -1,0 +1,25 @@
+services:
+  app:
+    build: .
+    restart: always            # comes back after crashes and server reboots
+    environment:
+      APP_PASSWORD: ${APP_PASSWORD:?set APP_PASSWORD in .env}
+    volumes:
+      - ./data/lab_data:/app/lab_data     # history, settings, paper account
+      - ./data/cache:/app/cache           # downloaded candles
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request as u;u.urlopen('http://localhost:8000/health')"]
+      interval: 30s
+      retries: 3
+  caddy:                        # automatic HTTPS
+    image: caddy:2
+    restart: always
+    ports: ["80:80","443:443"]
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile
+      - caddy_data:/data
+    depends_on: [app]
+volumes:
+  caddy_data:
