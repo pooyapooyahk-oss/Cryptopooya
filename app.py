@@ -1,10 +1,12 @@
 """Pooya Crypto Lab - web server (page 1: PREDICT).
 All maths lives in core.py (the original app's logic, unchanged). This file only exposes it over HTTP
 and keeps a background worker alive 24/7."""
-import os, math, time, uuid, threading, logging
+import os, math, time, uuid, json, threading, logging
 import numpy as np
 from flask import Flask, jsonify, request, send_from_directory, Response
 import core
+from paper_web import PaperRunner
+from paper_engine import PaperAccount
 from core import (SYMBOLS, MODES, PROFILES, TF_DAYS, TF_MS, N_CANDLES, CONSENSUS_TFS, MIN_TRADES, HISTORY_CAP,
                   fetch_data, fetch_recent, update_data, fetch_funding, has_cache, predict_now, run_backtest,
                   consensus_verdict, make_entry, load_json, save_json, span_short)
@@ -17,6 +19,16 @@ DATA, FUND, LOCK = {}, {}, threading.RLock()
 JOBS, JOBS_LOCK = {}, threading.Lock()
 HIST = load_json("history.json", [])
 HIST = HIST if isinstance(HIST, list) else []
+LAST = {}                                                  # last PREDICT result (for TRADE LAST)
+
+
+def record(sym, tf, mode, key, r):
+    """Same history entry the app writes after a prediction."""
+    dup = any(e.get("sym") == sym and e.get("mode") == tf and e.get("risk_key") == key and e.get("t") == r["t"] for e in HIST)
+    if not dup:
+        HIST.append(make_entry(sym, tf, mode, key, r))
+        del HIST[:-HISTORY_CAP]
+        save_json("history.json", HIST)
 
 
 @app.before_request
@@ -190,11 +202,8 @@ def predict():
         dset((sym, tf), raw)
         r = predict_now(raw, PROFILES[key], mode, sym, peers(tf), dict(FUND))
         if "err" not in r:
-            dup = any(e.get("sym") == sym and e.get("mode") == tf and e.get("risk_key") == key and e.get("t") == r["t"] for e in HIST)
-            if not dup:                                     # same history file the app keeps
-                HIST.append(make_entry(sym, tf, mode, key, r))
-                del HIST[:-HISTORY_CAP]
-                save_json("history.json", HIST)
+            record(sym, tf, mode, key, r)
+            LAST["p"] = (sym, mode, key, r)
         return {"sym": sym, "tf": tf, "risk": key, "mode": mode["name"], "r": r}
     return job(fn)
 
@@ -260,6 +269,40 @@ def worker():
         time.sleep(30)
 
 
+PAPER = PaperRunner(dget, dset, peers, FUND, lambda s, mode, key, r: record(s, mode["tf"], mode, key, r))
+
+
+@app.get("/api/paper")
+def paper_state():
+    return jsonify(clean(PAPER.snapshot()))
+
+
+@app.get("/api/paper/export")
+def paper_export():
+    PAPER.paper.save()
+    return Response(json.dumps(load_json(PaperAccount.FILE, {})), mimetype="application/json",
+                    headers={"Content-Disposition": "attachment; filename=paper_state.json"})
+
+
+@app.post("/api/paper/import")
+def paper_import():
+    st = request.get_json(force=True)
+    if not isinstance(st, dict) or "wallet" not in st:
+        return jsonify(error="not a paper_state.json backup"), 400
+    save_json(PaperAccount.FILE, st)
+    PAPER.paper = PaperAccount()
+    return jsonify(ok=True)
+
+
+@app.post("/api/paper/<name>")
+def paper_act(name):
+    try:
+        msg = PAPER.act(name, request.get_json(silent=True) or {}, LAST.get("p"))
+    except ValueError as e:
+        return jsonify(error=str(e)), 400
+    return jsonify(clean(PAPER.snapshot()))
+
+
 _started = False
 
 
@@ -268,6 +311,7 @@ def start_worker():
     if not _started:
         _started = True
         threading.Thread(target=worker, daemon=True, name="worker").start()
+        threading.Thread(target=PAPER.loop, daemon=True, name="paper").start()
 
 
 start_worker()

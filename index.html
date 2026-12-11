@@ -24,6 +24,7 @@ nav button{flex:1;border:0;border-radius:12px;background:var(--panel);color:var(
 nav button.on{background:color-mix(in srgb,var(--green) 30%,var(--panel));color:var(--text);outline:2px solid var(--green)}nav button:disabled{opacity:.4}
 </style></head><body>
 <h1>POOYA CRYPTO LAB</h1>
+<div id="pg-predict">
 <div class="row" id="coins"></div>
 <canvas id="ch"></canvas>
 <div class="status" id="st">Starting...</div>
@@ -34,8 +35,20 @@ nav button.on{background:color-mix(in srgb,var(--green) 30%,var(--panel));color:
 <button class="act" style="--c:var(--blue)" id="bB">BACKTEST</button>
 <button class="act" id="bR">REFRESH</button>
 <button class="act" style="--c:var(--amber)" id="bC">CONSENSUS</button></div>
-<div id="res"></div>
-<nav><button class="on">PREDICT</button><button disabled>CANDLES</button><button disabled>HISTORY</button><button disabled>SETTINGS</button><button disabled>SENTIMENT</button><button disabled>PAPER</button></nav>
+<div id="res"></div></div>
+<div id="pg-paper" hidden>
+<div class="status" id="pst">Loading...</div>
+<div class="g" id="ptiles"></div><div class="chips" id="pchips"></div>
+<div class="row"><button class="act" id="pAuto" style="--c:var(--green)">AUTO</button><button class="act" data-a="scan" style="--c:var(--blue)">SCAN NOW</button><button class="act" data-a="trade_last" style="--c:var(--amber)">TRADE LAST</button></div>
+<div class="row"><button class="act" data-a="close_all" data-twice="1" style="--c:var(--red)">CLOSE ALL</button><button class="act" data-a="resume">RESUME</button><button class="act" data-a="reset" data-twice="1" style="--c:var(--red)">RESET</button></div>
+<div class="m" style="margin-top:10px">EQUITY CURVE</div><svg id="peq" viewBox="0 0 300 60" style="width:100%;height:70px;background:var(--panel);border-radius:12px"></svg>
+<div class="m" style="margin-top:10px">OPEN POSITIONS</div><div id="ppos"></div>
+<div class="m" style="margin-top:10px">CLOSED TRADES</div><div id="pclosed"></div>
+<div class="m" style="margin-top:10px">BRAIN (what the bot is thinking)</div><div class="card" id="pbrain" style="font-size:12px;max-height:300px;overflow:auto"></div>
+<div class="m" style="margin-top:10px">PAPER SETTINGS</div><div class="card" id="pcfg"></div>
+<div class="row"><a class="act" href="/api/paper/export" style="text-align:center;text-decoration:none">BACKUP</a><label class="act" style="text-align:center">RESTORE<input type="file" id="pimp" accept=".json" hidden></label></div>
+<div class="s">Simulation only: no real orders are ever sent. Not financial advice.</div></div>
+<nav><button class="on" id="nP">PREDICT</button><button disabled>CANDLES</button><button disabled>HISTORY</button><button disabled>SETTINGS</button><button disabled>SENTIMENT</button><button id="nA">PAPER</button></nav>
 <script>
 const $=id=>document.getElementById(id),C={green:'#26bf80',red:'#ed4d59',blue:'#408cff',amber:'#f2b333',muted:'#94a3bc',text:'#e6eefa'};
 const S={sym:'BTC/USDT',risk:'mid',tf:'1h',bt:{},busy:false};let cfg,candles=null;
@@ -103,4 +116,33 @@ addEventListener('resize',draw);
   pills($('risks'),Object.keys(cfg.risks).map(k=>({k,t:rn[k],c:rc[k]})),()=>S.risk,k=>S.risk=k);
   pills($('modes'),cfg.modes.map(m=>({k:m.tf,t:m.label})),()=>S.tf,k=>S.tf=k,()=>{empty();candles=null;draw();load()});
   empty();load();setInterval(()=>!S.busy&&load(),30000)})();
+
+// ================= PAPER TAB =================
+let PS=null,pTimer=null,cfgBuilt=false;const pfm=(v,d=2)=>v==null?'—':Number(v).toLocaleString('en',{minimumFractionDigits:d,maximumFractionDigits:d});
+const hm=ms=>new Date(ms).toISOString().slice(5,16).replace('T',' ');
+function showTab(t){$('pg-predict').hidden=t!='P';$('pg-paper').hidden=t!='A';$('nP').classList.toggle('on',t=='P');$('nA').classList.toggle('on',t=='A');
+  clearInterval(pTimer);if(t=='A'){cfgBuilt=false;pLoad();pTimer=setInterval(pLoad,5000)}else draw()}
+$('nP').onclick=()=>showTab('P');$('nA').onclick=()=>showTab('A');
+async function pLoad(){try{PS=await api('/api/paper');pRender()}catch(e){$('pst').textContent='Paper error: '+e.message;$('pst').className='status err'}}
+async function pAct(name,body){try{PS=await api('/api/paper/'+name,body||{});pRender(true)}catch(e){$('pst').textContent='Paper error: '+e.message;$('pst').className='status err'}}
+document.querySelectorAll('#pg-paper [data-a]').forEach(b=>b.onclick=()=>{
+  if(b.dataset.twice&&b.textContent!='TAP AGAIN'){const t=b.textContent;b.textContent='TAP AGAIN';setTimeout(()=>b.textContent=t,3000);return}
+  if(b.dataset.twice)b.textContent=b.dataset.a=='reset'?'RESET':'CLOSE ALL';pAct(b.dataset.a)});
+$('pAuto').onclick=()=>pAct('auto',{on:!PS.auto});
+$('pimp').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{await api('/api/paper/import',JSON.parse(await f.text()));st('Backup restored','ok');pLoad()}catch(x){alert('Restore failed: '+x.message)}};
+function pRender(){const s=PS,m=s.summary,A=s.auto;
+  $('pst').className='status '+(s.state!='idle'?'busy':'');
+  $('pst').textContent=(s.msg?s.msg+'  |  ':'')+`brain: ${s.state}  |  equity ${pfm(m.equity)} (${sgn(m.unreal)})`+(A?(s.next_scan?`  |  next scan ${s.next_scan}`:''):'  |  AUTO is off');
+  $('pAuto').textContent='AUTO: '+(A?'ON':'OFF');$('pAuto').style.setProperty('--c',A?'var(--green)':'#566');
+  const pf=m.pf=='inf'?'inf':m.pf==null?'—':m.pf.toFixed(2);
+  $('ptiles').innerHTML=tile('EQUITY',pfm(m.equity))+tile('RETURN',sgn(m.ret,1)+'%',m.ret>=0?C.green:C.red)+tile('WALLET',pfm(m.wallet))+tile('UNREALIZED',sgn(m.unreal),m.unreal>=0?C.green:C.red)+tile('TRADES',m.n)+tile('WIN RATE',m.win==null?'—':m.win.toFixed(0)+'%')+tile('PROFIT FACTOR',pf)+tile('MAX DD',m.dd.toFixed(1)+'%',C.red)+tile('FEES',pfm(m.fees));
+  $('pchips').innerHTML=(s.halt?`<span class="chip" style="--c:${C.red}">PAUSED: ${s.halt}</span>`:'')+`<span class="chip" style="--c:${C.blue}">${s.cfg.tf=='auto'?'AUTO timeframe':s.cfg.tf} | ${s.cfg.risk} risk | x${s.cfg.leverage}</span><span class="chip" style="--c:${C.muted}">today: ${s.day.trades||0} trades</span>`;
+  const e=s.eq;if(e.length>1){const lo=Math.min(...e),hi=Math.max(...e);$('peq').innerHTML=`<polyline points="${e.map((v,i)=>`${i/(e.length-1)*300},${56-(v-lo)/((hi-lo)||1)*52}`).join(' ')}" fill="none" stroke="${C.blue}" stroke-width="1.5"/>`}
+  $('ppos').innerHTML=s.positions.length?s.positions.map(p=>{const c=col(p.side);return `<div class="card" style="--c:${c}"><div class="top"><b style="color:${c}">${word(p.side)} ${p.sym.split('/')[0]} x${p.lev}</b><b style="color:${p.unreal>=0?C.green:C.red}">${sgn(p.unreal)} USDT</b></div><div class="m">${p.name} (${p.tf}) | opened ${hm(p.t_open)} UTC | size ${pfm(p.notional,0)} | margin ${pfm(p.margin)}</div><div class="g">${tile('ENTRY',fp(p.entry))}${tile('NOW',fp(p.mark||p.entry))}${tile('LIQ',fp(p.liq),C.red)}${tile('STOP',fp(p.sl),C.red)}${tile('TARGET',fp(p.tp),C.green)}${tile('P(WIN)',p.p_win==null?'—':(p.p_win*100).toFixed(0)+'%')}</div></div>`}).join(''):'<div class="card m">No open positions.</div>';
+  $('pclosed').innerHTML=s.closed.length?s.closed.map(c=>`<div class="card" style="--c:${c.net>=0?C.green:C.red};padding:9px"><div class="top"><span>${word(c.side)} ${c.sym.split('/')[0]} x${c.lev} <span class="m">${c.reason}</span></span><b style="color:${c.net>=0?C.green:C.red}">${sgn(c.net)} (${sgn(c.roe,1)}%)</b></div><div class="m">${fp(c.entry)} → ${fp(c.exit)} | ${hm(c.t_close)} UTC</div></div>`).join(''):'<div class="card m">No closed trades yet.</div>';
+  const kc={CANDIDATE:C.green,PICK:C.blue,REJECT:C.muted,SKIP:C.amber,ERROR:C.red};
+  $('pbrain').innerHTML=s.thoughts.length?s.thoughts.map(t=>`<div style="margin:3px 0"><span class="m">${hm(t.t)}</span> <b style="color:${kc[t.k]||C.text}">${t.k}</b> ${t.x}</div>`).join(''):'<span class="m">Nothing yet: turn AUTO on or press SCAN NOW.</span>';
+  if(!cfgBuilt){cfgBuilt=true;const sel=(id,opts,v)=>`<select id="${id}" style="width:100%;padding:9px;border-radius:10px;background:#0f121a;color:var(--text);border:0;margin:3px 0">${opts.map(o=>`<option ${o==v?'selected':''}>${o}</option>`).join('')}</select>`;
+    $('pcfg').innerHTML=`<div class="m">Timeframe</div>${sel('c_tf',['auto',...s.tfs],s.cfg.tf)}<div class="m">Risk</div>${sel('c_risk',['low','mid','high'],s.cfg.risk)}<div class="m">Filter sensitivity</div>${sel('c_sens',s.sens.map(x=>x[0]),s.cfg.sens)}`+s.fields.map(([k,l])=>`<div class="m">${l}</div><input id="c_${k}" type="number" step="any" value="${s.cfg[k]}" style="width:100%;padding:9px;border-radius:10px;background:#0f121a;color:var(--text);border:0;margin:3px 0">`).join('')+`<button class="act" id="cSave" style="width:100%;margin-top:8px;--c:var(--green)">SAVE SETTINGS</button>`;
+    $('cSave').onclick=()=>{const cfg={tf:$('c_tf').value,risk:$('c_risk').value,sens:$('c_sens').value};s.fields.forEach(([k])=>cfg[k]=parseFloat($('c_'+k).value));pAct('cfg',{cfg}).then(()=>cfgBuilt=false)}}}
 </script></body></html>
