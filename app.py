@@ -1,6 +1,6 @@
-"""Pooya Crypto Lab - web server (page 1: PREDICT).
+"""Pooya Crypto Lab - web server (PREDICT, CANDLES, HISTORY, SETTINGS, SENTIMENT, LIVE, PAPER tabs).
 All maths lives in core.py (the original app's logic, unchanged). This file only exposes it over HTTP
-and keeps a background worker alive 24/7."""
+and keeps the background workers (data, paper trading, Telegram, news, history evaluation) alive 24/7."""
 import os, math, time, uuid, json, threading, logging
 import numpy as np
 from flask import Flask, jsonify, request, send_from_directory, Response
@@ -266,8 +266,7 @@ def job_state(jid):
 
 
 def worker():
-    """24/7 background loop. Page 1: keep every coin's 1h data warm.
-    The PAPER account loop (every 30 s in the app) will be added here in the next step."""
+    """24/7 background loop: keep every coin's 1h data warm (the PAPER, Telegram, news and evaluation loops run in their own threads)."""
     while True:
         try:
             ensure_peers("1h")
@@ -844,6 +843,23 @@ def eval_loop():
         time.sleep(300)
 
 
+def keep_alive():
+    """Render's free plan sleeps after ~15 min without web traffic (which also stops the paper bot).
+    On Render, RENDER_EXTERNAL_URL is set automatically; pinging our own public /health every 10 min keeps it awake.
+    Disable with KEEP_ALIVE=0. (An external pinger such as UptimeRobot on /health does the same job.)"""
+    import requests
+    url = os.environ.get("RENDER_EXTERNAL_URL", "").rstrip("/")
+    if not url or os.environ.get("KEEP_ALIVE", "1") == "0":
+        return
+    time.sleep(60)
+    while True:
+        try:
+            requests.get(url + "/health", timeout=20)
+        except Exception:
+            pass
+        time.sleep(600)
+
+
 _started = False
 
 
@@ -856,6 +872,7 @@ def start_worker():
         threading.Thread(target=NOTE.loop, daemon=True, name="telegram").start()
         threading.Thread(target=news_loop, daemon=True, name="news").start()
         threading.Thread(target=eval_loop, daemon=True, name="eval").start()
+        threading.Thread(target=keep_alive, daemon=True, name="keepalive").start()
 
 
 start_worker()

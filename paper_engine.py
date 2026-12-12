@@ -332,8 +332,11 @@ class PaperAccount:
     # ---------------- persistence / helpers ----------------
     def save(self):
         with self.lock:
+            # "mark" (latest price) changes every few seconds and is re-fetched on start-up: keeping it out of the
+            # saved file means unchanged state is not re-uploaded to remote storage (saves the free Upstash quota).
+            pos = [{k: v for k, v in p.items() if k != "mark"} for p in self.positions]
             save_json(self.FILE, {
-                "cfg": self.cfg, "start": self.start, "wallet": self.wallet, "positions": self.positions,
+                "cfg": self.cfg, "start": self.start, "wallet": self.wallet, "positions": pos,
                 "closed": self.closed[-PAPER_CAP_CLOSED:], "eq_curve": self.eq_curve[-800:], "peak": self.peak,
                 "halt": self.halt, "day": self.day, "auto": self.auto, "scanned": self.scanned,
                 "log": self.log[-60:], "next_id": self.next_id, "tot": self.tot,
