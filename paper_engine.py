@@ -355,6 +355,12 @@ class PaperAccount:
                 return
             self.thoughts.append({"t": int(time.time() * 1000), "k": kind, "x": text})
             self.thoughts = self.thoughts[-PAPER_CAP_THOUGHTS:]
+        cb = getattr(self, "on_think", None)         # live feed hook (set by PaperRunner)
+        if cb:
+            try:
+                cb(kind, text)
+            except Exception:
+                pass
 
     def set_filters(self, sym, tf, side, items, atr=0.0, cost_atr=0.0):
         with self.lock:

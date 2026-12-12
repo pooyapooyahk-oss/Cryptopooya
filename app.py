@@ -288,6 +288,15 @@ def paper_state():
     return jsonify(clean(PAPER.snapshot()))
 
 
+@app.get("/api/paper/live")
+def paper_live():
+    try:
+        since = int(request.args.get("since", 0))
+    except ValueError:
+        since = 0
+    return jsonify(clean(PAPER.live_feed(since)))
+
+
 @app.get("/api/paper/export")
 def paper_export():
     PAPER.paper.save()
@@ -302,6 +311,7 @@ def paper_import():
         return jsonify(error="not a paper_state.json backup"), 400
     save_json(PaperAccount.FILE, st)
     PAPER.paper = PaperAccount()
+    PAPER.attach()
     return jsonify(ok=True)
 
 

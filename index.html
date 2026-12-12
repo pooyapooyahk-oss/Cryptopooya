@@ -28,6 +28,11 @@ nav button.on{background:color-mix(in srgb,var(--green) 30%,var(--panel));color:
 .gt td{border-radius:9px;padding:9px 2px;background:var(--panel);cursor:pointer;line-height:1.25}.gt td.sel{outline:2px solid var(--blue)}
 .gt td.scan{animation:bl 1s infinite}@keyframes bl{50%{opacity:.35}}.gt td.cn{text-align:left;padding-left:8px;font-weight:700;cursor:default}
 .dl{font-size:12px;line-height:1.55}.pr{display:flex;gap:6px}.pr .pill{font-size:11px;padding:10px 2px}
+.ev{padding:5px 0;border-bottom:1px solid #ffffff10;font-size:12px;line-height:1.45;cursor:pointer;word-break:break-word}.ev.fl{animation:fl 1.6s}@keyframes fl{0%{background:#408cff55}100%{background:transparent}}
+.kd{display:inline-block;border-radius:8px;padding:1px 6px;font-size:10px;font-weight:700;background:color-mix(in srgb,var(--c) 25%,#0f121a);color:var(--c)}
+.dtl{margin:6px 0 2px 6px;padding:6px 8px;background:#0f121a;border-radius:8px;font-size:11.5px;cursor:default}
+.pbar{position:relative;height:10px;border-radius:6px;background:linear-gradient(90deg,#ed4d5966,#2a3142 50%,#26bf8066);margin:12px 0 4px}.pbar .en{position:absolute;top:-3px;width:2px;height:16px;background:#fff}.pbar b{position:absolute;top:-4px;width:16px;height:16px;margin-left:-8px;border-radius:50%;border:2px solid #fff;transition:left .6s}
+.pulse{animation:bl 1.2s infinite}
 </style></head><body>
 <h1>POOYA CRYPTO LAB</h1>
 <div id="pg-predict">
@@ -87,14 +92,15 @@ nav button.on{background:color-mix(in srgb,var(--green) 30%,var(--panel));color:
 <div id="pg-live" hidden>
 <div class="status" id="lst">Loading...</div>
 <div class="row"><button class="act" id="lAuto">AUTO</button><button class="act" id="lScan" style="--c:var(--blue)">SCAN NOW</button></div>
-<div class="m">TRADING STYLE</div><div class="pr" id="lPresets"></div><div class="s" id="lPrDesc"></div>
+<div class="card" id="lNow" style="--c:var(--blue)"><span class="m">Connecting to the bot...</span></div>
+<div class="m" style="margin-top:8px">OPEN POSITIONS (live prices)</div><div id="lPos"></div>
+<div class="m" style="margin-top:8px">LIVE FEED <span id="lPulse"></span> &nbsp;(tap a line for the details)</div><div class="card dl" id="lLive" style="max-height:460px;overflow:auto"><span class="m">Waiting for events...</span></div>
+<div class="m" style="margin-top:8px">TRADING STYLE</div><div class="pr" id="lPresets"></div><div class="s" id="lPrDesc"></div>
 <div class="m" style="margin-top:8px">WHAT IT IS ANALYSING <span id="lAge"></span> (tap a cell for details)</div>
 <div id="lGrid"></div><div class="card dl" id="lDetail" hidden></div>
 <div class="m" style="margin-top:8px">WHAT BLOCKS TRADES RIGHT NOW</div><div class="chips" id="lBlock"></div><div class="s" id="lTip"></div>
 <div class="m" style="margin-top:8px">CANDIDATES (passed the filters)</div><div id="lCands"></div>
-<div class="m" style="margin-top:8px">OPEN POSITIONS</div><div id="lPos"></div>
-<div class="m" style="margin-top:8px">LATEST DECISIONS</div><div class="card dl" id="lFeed" style="max-height:340px;overflow:auto"></div>
-<div class="s">The bot looks at each coin when a candle closes. ▲ LONG / ▼ SHORT = the model wants a trade; a number like 3/5 = how many filters pass. Simulation only.</div></div>
+<div class="s">The bot looks at each coin 3 seconds after a candle closes, all coins at the same time. ▲ LONG / ▼ SHORT = the model wants a trade; a number like 3/5 = how many filters pass. Simulation only.</div></div>
 <div id="pg-paper" hidden>
 <div class="status" id="pst">Loading...</div>
 <div class="g" id="ptiles"></div><div class="chips" id="pchips"></div>
@@ -183,8 +189,8 @@ const hm=ms=>new Date(ms).toISOString().slice(5,16).replace('T',' ');
 const PG={P:'pg-predict',C:'pg-candle',H:'pg-hist',S:'pg-set',N:'pg-news',L:'pg-live',A:'pg-paper'},NB={P:'nP',C:'nC',H:'nH',S:'nS',N:'nN',L:'nL',A:'nA'};
 let lTimer=null;
 function showTab(t){Object.keys(PG).forEach(k=>{$(PG[k]).hidden=k!=t;$(NB[k]).classList.toggle('on',k==t)});
-  clearInterval(pTimer);clearInterval(lTimer);
-  if(t=='L'){lLoad();pTimer=setInterval(lLoad,3000);lTimer=setInterval(()=>PS&&lRender(),1000)}else if(t=='A'){cfgBuilt=false;pLoad();pTimer=setInterval(pLoad,5000)}else if(t=='P')draw();else if(t=='C')cLoad();
+  clearInterval(pTimer);clearInterval(lTimer);clearInterval(LF.timer);
+  if(t=='L'){lfLoad();LF.timer=setInterval(lfLoad,1000);lLoad();pTimer=setInterval(lLoad,3000);lTimer=setInterval(()=>PS&&lRender(),1000)}else if(t=='A'){cfgBuilt=false;pLoad();pTimer=setInterval(pLoad,5000)}else if(t=='P')draw();else if(t=='C')cLoad();
   else if(t=='H'){hLoad();pTimer=setInterval(hLoad,20000)}else if(t=='S')sLoad();else if(t=='N'){nLoad();pTimer=setInterval(nLoad,30000)}}
 Object.keys(NB).forEach(k=>$(NB[k]).onclick=()=>showTab(k));
 async function pLoad(){try{PS=await api('/api/paper');pRender()}catch(e){$('pst').textContent='Paper error: '+e.message;$('pst').className='status err'}}
@@ -232,7 +238,7 @@ function lRender(){const s=PS,L=s.live,off=Date.now()-L.now,now=Date.now()-off;
   const tfs=L.tfs,cur=L.cur;
   let t=`<table class="gt"><tr><th></th>${tfs.map(tf=>`<th>${tf}<br><span style="font-weight:400">${L.next[tf]?cdTxt(L.next[tf]-L.now):''}</span></th>`).join('')}</tr>`;
   L.syms.forEach((sym,i)=>{const coin=L.coins[i];t+=`<tr><td class="cn">${coin}</td>`;
-    tfs.forEach(tf=>{const c=L.cells[sym+'|'+tf],scan=cur&&cur[0]==tf&&(cur[1]==coin||cur[1]=='data'),sel=LSEL==sym+'|'+tf;
+    tfs.forEach(tf=>{const c=L.cells[sym+'|'+tf],scan=cur&&cur[0]==tf&&(cur[1]==coin||cur[1]=='data'||(L.running||[]).includes(coin)),sel=LSEL==sym+'|'+tf;
       let txt='—',col=C.muted;
       if(c){const age=ageTxt(c.t);if(c.side==1){txt=`▲ LONG<br>${age}`;col=C.green}else if(c.side==-1){txt=`▼ SHORT<br>${age}`;col=C.red}else{txt=`${c.ok}/${c.n}<br>${age}`;col=c.n&&c.ok>=c.n-1?C.amber:C.muted}}
       t+=`<td data-k="${sym}|${tf}" class="${sel?'sel':''}${scan?' scan':''}" style="color:${scan?C.blue:col}">${scan?'…<br>':''}${scan?'analysing':txt}</td>`});t+='</tr>'});
@@ -243,11 +249,51 @@ function lRender(){const s=PS,L=s.live,off=Date.now()-L.now,now=Date.now()-off;
   $('lAge').textContent=`| models cached: ${L.models_cached}`;
   $('lBlock').innerHTML=L.blockers.length?L.blockers.slice(0,6).map(([k,n])=>`<span class="chip" style="--c:${C.amber}">${esc(k)} ×${n}</span>`).join(''):'<span class="m">Nothing is blocking: waiting for the next scan.</span>';
   $('lTip').textContent=L.blockers.length?'Loosen it with a more active TRADING STYLE (ACTIVE or TURBO) or add faster timeframes (5m) in PAPER settings.':'';
-  $('lCands').innerHTML=s.cands.length?s.cands.map(c=>`<div class="card" style="--c:${col(c.side)};padding:9px;font-size:12px"><b style="color:${col(c.side)}">${word(c.side)} ${c.sym.split('/')[0]} ${c.tf}</b> &nbsp;P(win) ${(c.pw*100).toFixed(0)}% vs break-even ${(c.be_p*100).toFixed(0)}% · EV ${sgn(c.ev,2)}% · hold ${c.hold_h.toFixed(1)}h <span class="m">${ageTxt(c.t)} ago</span></div>`).join(''):'<div class="card m">No candidate right now.</div>';
-  $('lPos').innerHTML=s.positions.length?s.positions.map(p=>`<div class="card" style="--c:${col(p.side)};padding:9px;font-size:12px"><b style="color:${col(p.side)}">${word(p.side)} ${p.sym.split('/')[0]} ${p.tf}</b> entry ${fp(p.entry)} · now ${fp(p.mark||p.entry)} · <b style="color:${p.unreal>=0?C.green:C.red}">${sgn(p.unreal)} USDT</b><div class="m">stop ${fp(p.sl)} · target ${fp(p.tp)} · opened ${hm(p.t_open)} UTC</div></div>`).join(''):'<div class="card m">No open positions.</div>';
-  const kc={OPEN:C.green,CLOSE:C.blue,CANDIDATE:C.green,PICK:C.blue,REJECT:C.muted,SKIP:C.amber,ERROR:C.red};
-  $('lFeed').innerHTML=s.thoughts.length?s.thoughts.slice(0,30).map(t=>`<div style="margin:3px 0"><span class="m">${hm(t.t)}</span> <b style="color:${kc[t.k]||C.text}">${t.k}</b> ${esc(t.x)}</div>`).join(''):'<span class="m">Nothing yet: turn AUTO on or press SCAN NOW.</span>'}
+  $('lCands').innerHTML=s.cands.length?s.cands.map(c=>`<div class="card" style="--c:${col(c.side)};padding:9px;font-size:12px"><b style="color:${col(c.side)}">${word(c.side)} ${c.sym.split('/')[0]} ${c.tf}</b> &nbsp;P(win) ${(c.pw*100).toFixed(0)}% vs break-even ${(c.be_p*100).toFixed(0)}% · EV ${sgn(c.ev,2)}% · hold ${c.hold_h.toFixed(1)}h <span class="m">${ageTxt(c.t)} ago</span></div>`).join(''):'<div class="card m">No candidate right now.</div>';}
 $('lAuto').onclick=()=>pAct('auto',{on:!PS.auto});$('lScan').onclick=()=>pAct('scan');
+
+
+// ================= LIVE FEED (polled every second) =================
+const LF={since:0,evs:[],data:null,busy:false,open:{},timer:null,seen:0,sig:'',off:0};
+const KC={SCAN:C.blue,CANDIDATE:C.green,REJECT:C.muted,SKIP:C.amber,PICK:C.blue,OPEN:C.green,CLOSE:C.blue,MANAGE:C.amber,ERROR:C.red,INFO:C.muted};
+const clk=ms=>new Date(ms).toLocaleTimeString('en-GB');
+async function lfLoad(){if(LF.busy)return;LF.busy=true;
+  try{const j=await api('/api/paper/live?since='+LF.since);
+    if(j.last<LF.since){LF.evs=[];LF.sig='';LF.seen=0}
+    LF.evs=LF.evs.concat(j.events).slice(-150);LF.since=j.last;LF.data=j;LF.off=Date.now()-j.now;lfRender(j.events.length>0)}
+  catch(e){$('lPulse').innerHTML=`<span style="color:${C.red}">● offline</span>`}
+  finally{LF.busy=false}}
+function lfDetail(d){let h='<div class="dtl">';
+  if(d.p_up!=null)h+=`<div>P up <b>${(d.p_up*100).toFixed(0)}%</b> · P down <b>${(d.p_dn*100).toFixed(0)}%</b>${d.price?' · price '+fp(d.price):''}${d.secs!=null?' · analysed in '+d.secs+'s':''}</div>`;
+  if(d.edge){const e=d.edge;h+=`<div style="margin:3px 0">${d.side==1?'LONG':'SHORT'}: win chance ${(e.pw*100).toFixed(1)}% vs break-even ${(e.be_p*100).toFixed(1)}% · target ${e.tp.toFixed(2)}% · stop ${e.sl.toFixed(2)}% · costs ${e.cost.toFixed(2)}% · EV ${sgn(e.ev,3)}% · hold ${e.hold_h.toFixed(1)}h · score ${sgn(e.score,3)}</div>`}
+  (d.items||[]).forEach(i=>h+=`<div style="color:${i.st=='ok'?C.green:i.st=='near'?C.amber:C.red}">${i.st=='ok'?'✓':i.st=='near'?'~':'✗'} ${esc(i.k)}: ${esc(i.v)} <span class="m">(need ${esc(i.need)})</span></div>`);
+  if(d.reasons&&d.reasons.length)h+=`<div style="color:${C.amber};margin-top:3px">why: ${d.reasons.map(esc).join('; ')}</div>`;
+  return h+'</div>'}
+function lfRender(fresh){const j=LF.data;if(!j)return;const now=Date.now()-LF.off,c=j.cycle,run=j.running||[];
+  $('lPulse').innerHTML=`<span class="pulse" style="color:${C.green}">● live</span>`;
+  let h='';
+  if(c){const el=Math.max(0,(now-c.started)/1000),pct=c.n?Math.round(c.done/c.n*100):0;
+    h+=`<div class="top"><b style="color:${C.amber}"><span class="pulse">●</span> ${esc(String(c.stage).toUpperCase())} ${esc(c.tf)}</b><span class="m">${el.toFixed(0)}s</span></div>`
+     +`<div class="m">${esc(j.state)}${run.length?' · thinking about '+esc(run.join(', ')):''}</div>`
+     +`<div class="pb" style="margin-top:8px"><i style="width:${pct}%;background:${C.amber};transition:width .5s"></i></div><div class="m">${c.done}/${c.n} coins done</div>`
+     +c.steps.slice(-6).reverse().map(s=>`<div class="m">${clk(s.t)} · ${esc(s.x)}</div>`).join('')}
+  else{h+=`<div class="top"><b style="color:${j.auto?C.green:C.muted}">● ${j.auto?'WAITING FOR THE NEXT CANDLE':'AUTO IS OFF'}</b><span class="m">${esc(j.state!='idle'?j.state:'')}</span></div>`
+     +(j.last_cycle?`<div class="m">last scan: ${esc(j.last_cycle.tf)} took ${j.last_cycle.secs}s · ${j.last_cycle.cands} candidate(s) · ${j.last_cycle.opened} opened (${ageTxt(j.last_cycle.t)} ago)</div>`:'')}
+  const nx=Object.entries(j.next||{}).sort((a,b)=>a[1]-b[1]);
+  if(nx.length)h+=`<div class="chips">${nx.map(([tf,t])=>`<span class="chip" style="--c:${C.blue}">${esc(tf)} in ${cdTxt(t-now)}</span>`).join('')}</div>`;
+  h+=`<div class="m">equity ${pfm(j.equity)} · unrealized <b style="color:${j.unreal>=0?C.green:C.red}">${sgn(j.unreal)}</b> USDT</div>`;
+  $('lNow').innerHTML=h;
+  $('lPos').innerHTML=j.positions.length?j.positions.map(p=>{const cm=col(p.side),f=v=>Math.max(0,Math.min(1,(v-p.sl)/((p.tp-p.sl)||1))),pct=p.margin?p.unreal/p.margin*100:0,left=p.exit_ms-now;
+    return `<div class="card" style="--c:${cm};padding:10px;font-size:12px"><div class="top"><b style="color:${cm}">${word(p.side)} ${esc(p.sym.split('/')[0])} ${esc(p.tf)}${p.trail?' 🔒':''}</b><b style="color:${p.unreal>=0?C.green:C.red}">${sgn(p.unreal)} USDT (${sgn(pct,1)}%)</b></div>`
+     +`<div class="pbar"><i class="en" style="left:${f(p.entry)*100}%"></i><b style="left:${f(p.mark)*100}%;background:${p.unreal>=0?C.green:C.red}"></b></div>`
+     +`<div class="top m"><span>stop ${fp(p.sl)}</span><span>now ${fp(p.mark)}</span><span>target ${fp(p.tp)}</span></div>`
+     +`<div class="m" style="margin-top:4px">entry ${fp(p.entry)} · P(win) ${p.p_win==null?'—':(p.p_win*100).toFixed(0)+'%'} · ${left>0?'time left '+cdTxt(left):'past horizon'}${p.trail?' · stop is trailing (profit protected)':''}</div></div>`}).join(''):'<div class="card m">No open positions.</div>';
+  const openIds=Object.keys(LF.open).filter(k=>LF.open[k]).join(','),sig=(LF.evs.length?LF.evs[LF.evs.length-1].id:0)+'|'+openIds;
+  if(fresh||sig!==LF.sig){LF.sig=sig;const prev=LF.seen;
+    $('lLive').innerHTML=LF.evs.length?LF.evs.slice().reverse().slice(0,80).map(e=>{const k=KC[e.k]||C.text,o=LF.open[e.id],hd=!!e.d;
+      return `<div class="ev${prev&&e.id>prev?' fl':''}" data-id="${e.id}"><span class="m">${clk(e.t)}</span> <b class="kd" style="--c:${k}">${esc(e.k)}</b> ${esc(e.x)}${hd?` <span class="m">${o?'▲':'▼'}</span>`:''}${o&&hd?lfDetail(e.d):''}</div>`}).join(''):'<span class="m">Nothing yet: turn AUTO on or press SCAN NOW.</span>';
+    LF.seen=LF.evs.length?LF.evs[LF.evs.length-1].id:0}}
+$('lLive').onclick=ev=>{const r=ev.target.closest('[data-id]');if(!r||ev.target.closest('.dtl'))return;const id=r.dataset.id;LF.open[id]=!LF.open[id];LF.sig='';lfRender(false)};
 
 // ================= CANDLES / HISTORY / SETTINGS / SENTIMENT =================
 const TONE={green:C.green,red:C.red,muted:C.muted,amber:C.amber};
