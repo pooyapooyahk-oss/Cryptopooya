@@ -86,6 +86,20 @@ PAPER_PRESETS = {          # one tap = how often the bot is allowed to trade (po
     "turbo":    dict(sens="turbo", auto_tfs=["5m", "15m", "30m", "1h"], max_open=5, max_trades_day=200, min_ev=-0.05)}
 
 
+def paper_clean_cfg(cfg):
+    """Repair invalid text settings (e.g. a browser auto-translated 'high' into another language)."""
+    if cfg.get("risk") not in PROFILES:
+        cfg["risk"] = PAPER_DEFAULTS["risk"]
+    if cfg.get("sens") not in SENS_LEVELS:
+        cfg["sens"] = PAPER_DEFAULTS["sens"]
+    if cfg.get("tf") != "auto" and cfg.get("tf") not in MODES:
+        cfg["tf"] = "auto"
+    if cfg.get("size_mode") not in ("risk", "margin"):
+        cfg["size_mode"] = "risk"
+    cfg["auto_tfs"] = [t for t in (cfg.get("auto_tfs") or []) if t in MODES] or list(PAPER_DEFAULTS["auto_tfs"])
+    return cfg
+
+
 def utc_hm(ms):
     return time.strftime("%m-%d %H:%M", time.gmtime(float(ms) / 1000))
 
@@ -296,6 +310,7 @@ class PaperAccount:
             st = {}
         self.cfg = dict(PAPER_DEFAULTS)
         self.cfg.update({k: v for k, v in (st.get("cfg") or {}).items() if k in PAPER_DEFAULTS})
+        paper_clean_cfg(self.cfg)
         self.start = float(st.get("start", self.cfg["start_balance"]))
         self.wallet = float(st.get("wallet", self.start))
         self.positions = list(st.get("positions") or [])
@@ -356,6 +371,7 @@ class PaperAccount:
     def set_cfg(self, new):
         with self.lock:
             self.cfg.update({k: v for k, v in new.items() if k in PAPER_DEFAULTS})
+            paper_clean_cfg(self.cfg)
             self.save()
 
     @staticmethod

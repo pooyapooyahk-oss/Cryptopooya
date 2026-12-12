@@ -86,7 +86,7 @@ class PaperRunner:
     def _paper_scan(self, acc, force, events, errs):
         """Scan every coin on every allowed timeframe. Each timeframe is scanned and traded on its own, fastest first,
         so a slow scan of a long timeframe can no longer make the fast signals go stale."""
-        key = acc.cfg["risk"]
+        key = acc.cfg["risk"] if acc.cfg["risk"] in PROFILES else "mid"
         auto_tf = acc.cfg["tf"] == "auto"
         min_ev = float(acc.cfg.get("min_ev", 0.0))
         opened = skipped = 0
@@ -268,18 +268,24 @@ class PaperRunner:
         elif name == "reset":
             acc.reset(); self.last_msg = f"Paper account reset to {acc.start:,.0f} USDT."
         elif name == "cfg":
-            new = {}
+            new, bad = {}, []
             for k, v in (body.get("cfg") or {}).items():
                 if k in PAPER_LIMITS:
                     lo, hi = PAPER_LIMITS[k]
                     new[k] = min(hi, max(lo, float(v)))
                 elif k in ("tf", "risk", "sens", "size_mode") and isinstance(v, str):
-                    new[k] = v
+                    ok = {"tf": ["auto"] + list(MODES), "risk": list(PROFILES), "sens": list(SENS_LEVELS),
+                          "size_mode": ["risk", "margin"]}[k]
+                    if v in ok:
+                        new[k] = v
+                    else:
+                        bad.append(k)
                 elif k == "notify":
                     new[k] = bool(v)
                 elif k == "auto_tfs" and isinstance(v, list):
                     new[k] = [t for t in v if t in MODES]
-            acc.set_cfg(new); self.last_msg = "Paper settings saved."
+            acc.set_cfg(new)
+            self.last_msg = "Paper settings saved." + (f" (ignored invalid: {', '.join(bad)} - turn off browser translation)" if bad else "")
         elif name == "preset":
             pr = PAPER_PRESETS.get(str(body.get("name")))
             if not pr:

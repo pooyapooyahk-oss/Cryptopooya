@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8">
+<html translate="no" class="notranslate" lang="en"><head><meta name="google" content="notranslate"><meta http-equiv="Content-Language" content="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0f121a"><title>Pooya Crypto Lab</title>
 <style>
@@ -207,7 +207,7 @@ function pRender(){const s=PS,m=s.summary,A=s.auto;
   const kc={CANDIDATE:C.green,PICK:C.blue,REJECT:C.muted,SKIP:C.amber,ERROR:C.red};
   $('pbrain').innerHTML=s.thoughts.length?s.thoughts.map(t=>`<div style="margin:3px 0"><span class="m">${hm(t.t)}</span> <b style="color:${kc[t.k]||C.text}">${t.k}</b> ${t.x}</div>`).join(''):'<span class="m">Nothing yet: turn AUTO on or press SCAN NOW.</span>';
   presetRow($('pPresets'),$('pPrDesc'));
-  if(!cfgBuilt){cfgBuilt=true;const sel=(id,opts,v)=>`<select id="${id}" style="width:100%;padding:9px;border-radius:10px;background:#0f121a;color:var(--text);border:0;margin:3px 0">${opts.map(o=>`<option ${o==v?'selected':''}>${o}</option>`).join('')}</select>`;
+  if(!cfgBuilt){cfgBuilt=true;const sel=(id,opts,v)=>`<select id="${id}" style="width:100%;padding:9px;border-radius:10px;background:#0f121a;color:var(--text);border:0;margin:3px 0">${opts.map(o=>`<option value="${o}" ${o==v?'selected':''}>${o}</option>`).join('')}</select>`;
     $('pcfg').innerHTML=`<div class="m">Timeframe</div>${sel('c_tf',['auto',...s.tfs],s.cfg.tf)}<div class="m">Auto timeframes (used when Timeframe = auto)</div><div class="row scroll" id="c_tfs">${s.tfs.map(t=>`<button class="pill${(s.cfg.auto_tfs||[]).includes(t)?' on':''}" data-t="${t}">${t}</button>`).join('')}</div><div class="m">Risk (position size per trade)</div>${sel('c_risk',['low','mid','high'],s.cfg.risk)}<div class="m">Filter sensitivity (more sensitive = more trades)</div>${sel('c_sens',s.sens.map(x=>x[0]),s.cfg.sens)}<div class="m">Position sizing</div>${sel('c_size',['risk','margin'],s.cfg.size_mode)}<button class="pill${s.cfg.notify?' on':''}" id="c_notify" style="width:100%;margin:6px 0">TELEGRAM ALERTS ON PAPER OPEN / CLOSE</button>`+s.fields.map(([k,l])=>`<div class="m">${l}</div><input id="c_${k}" type="number" step="any" value="${s.cfg[k]}" style="width:100%;padding:9px;border-radius:10px;background:#0f121a;color:var(--text);border:0;margin:3px 0">`).join('')+`<button class="act" id="cSave" style="width:100%;margin-top:8px;--c:var(--green)">SAVE SETTINGS</button>`;
     document.querySelectorAll('#c_tfs .pill').forEach(b=>b.onclick=()=>b.classList.toggle('on'));$('c_notify').onclick=()=>$('c_notify').classList.toggle('on');
     $('cSave').onclick=()=>{const cfg={tf:$('c_tf').value,risk:$('c_risk').value,sens:$('c_sens').value,size_mode:$('c_size').value,notify:$('c_notify').classList.contains('on'),auto_tfs:[...document.querySelectorAll('#c_tfs .pill.on')].map(b=>b.dataset.t)};
