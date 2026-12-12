@@ -13,13 +13,14 @@ from core import _klines, _to_rows, _frame
 FUND_MS = 8 * 3600 * 1000
 PAPER_CAP_CLOSED = 400
 PAPER_CAP_THOUGHTS = 200
-SENS_ORDER = ["very_strict", "strict", "normal", "relaxed", "loose"]
+SENS_ORDER = ["very_strict", "strict", "normal", "relaxed", "loose", "turbo"]
 SENS_LEVELS = {            # top_x multiplies the "top X% most confident bars" share; the rest loosen/tighten the other filters
     "very_strict": dict(label="VERY STRICT", top_x=0.5, ev_margin=0.04, tp_cost_x=2.0, reg_lo=0.15, reg_hi=0.93),
     "strict":      dict(label="STRICT",      top_x=0.75, ev_margin=0.03, tp_cost_x=1.75, reg_lo=0.10, reg_hi=0.95),
     "normal":      dict(label="NORMAL",      top_x=1.0, ev_margin=0.02, tp_cost_x=1.5, reg_lo=0.08, reg_hi=0.97),
     "relaxed":     dict(label="RELAXED",     top_x=1.6, ev_margin=0.01, tp_cost_x=1.25, reg_lo=0.04, reg_hi=0.985),
-    "loose":       dict(label="LOOSE",       top_x=2.5, ev_margin=0.0, tp_cost_x=1.0, reg_lo=0.0, reg_hi=1.0)}
+    "loose":       dict(label="LOOSE",       top_x=2.5, ev_margin=0.0, tp_cost_x=1.0, reg_lo=0.0, reg_hi=1.0),
+    "turbo":       dict(label="TURBO",       top_x=4.0, ev_margin=-0.03, tp_cost_x=0.8, reg_lo=0.0, reg_hi=1.0)}
 
 
 def paper_profile(key, sens):
@@ -34,7 +35,7 @@ def paper_profile(key, sens):
 
 def sens_text(sens):
     lv = SENS_LEVELS.get(sens) or SENS_LEVELS["normal"]
-    return (f"top-confidence share x{lv['top_x']:g} | win-chance margin +{lv['ev_margin'] * 100:.0f}pt | "
+    return (f"top-confidence share x{lv['top_x']:g} | win-chance margin {lv['ev_margin'] * 100:+.0f}pt | "
             f"target >= {lv['tp_cost_x']:g}x costs | volatility {lv['reg_lo'] * 100:.0f}-{lv['reg_hi'] * 100:.1f}%")
 TF_MIN_TRADES = 12         # AUTO mode pauses a timeframe after this many closed trades if it is clearly losing
 TP_BUF = 0.0002            # a take-profit limit order only fills when price trades 0.02% THROUGH it
@@ -45,16 +46,16 @@ PAPER_DEFAULTS = dict(
     slip_bps=3.0, stop_slip_mult=2.0,         # market-order slippage in bps; stops slip this many times more
     mmr=0.5,                                  # maintenance margin, percent of notional
     funding_default=0.01,                     # percent per 8h, used only when real funding data is missing
-    max_open=3, max_trades_day=20, daily_loss=5.0, max_dd=20.0,
+    max_open=5, max_trades_day=80, daily_loss=5.0, max_dd=20.0,
     size_mode="risk", margin_pct=10.0, min_notional=5.0,
-    tf="auto", risk="mid", notify=False, sens="normal",
-    auto_tfs=["15m", "30m", "1h", "4h"],      # timeframes the AUTO mode may choose from
+    tf="auto", risk="mid", notify=False, sens="relaxed", min_ev=0.0,
+    auto_tfs=["5m", "15m", "30m", "1h"],      # timeframes the AUTO mode may choose from
     be_at=1.0, trail_r=1.0, max_hold_x=3.0)   # breakeven trigger (R), trailing distance (R), max hold x horizon
 
 PAPER_LIMITS = {
     "leverage": (1, 125), "start_balance": (10, 1e7), "taker_fee": (0, 0.5), "maker_fee": (-0.05, 0.5),
     "slip_bps": (0, 100), "stop_slip_mult": (1, 10), "mmr": (0.1, 5), "funding_default": (-0.3, 0.3),
-    "max_open": (1, 20), "max_trades_day": (1, 500), "daily_loss": (0.5, 100), "max_dd": (1, 100),
+    "max_open": (1, 20), "max_trades_day": (1, 500), "min_ev": (-0.3, 0.3), "daily_loss": (0.5, 100), "max_dd": (1, 100),
     "margin_pct": (1, 100), "be_at": (0, 5), "trail_r": (0, 5), "max_hold_x": (1, 10)}
 
 PAPER_FIELDS = [
@@ -66,6 +67,7 @@ PAPER_FIELDS = [
     ("stop_slip_mult", "Stop slippage multiplier"),
     ("mmr", "Maintenance margin % (liquidation)"),
     ("funding_default", "Default funding % per 8h (no data)"),
+    ("min_ev", "Min expected value % (0 = only positive; negative = also take slightly negative)"),
     ("max_open", "Max open positions"),
     ("max_trades_day", "Max new trades per UTC day"),
     ("daily_loss", "Daily loss limit % (pauses entries)"),
@@ -75,6 +77,13 @@ PAPER_FIELDS = [
     ("trail_r", "Trailing stop distance in R (0 = breakeven only)"),
     ("max_hold_x", "Max hold x horizon while in profit (1 = no extension)"),
 ]
+
+
+PAPER_PRESETS = {          # one tap = how often the bot is allowed to trade (position size/risk is NOT changed)
+    "careful":  dict(sens="strict", auto_tfs=["15m", "30m", "1h", "4h"], max_open=3, max_trades_day=20, min_ev=0.0),
+    "balanced": dict(sens="normal", auto_tfs=["15m", "30m", "1h", "4h"], max_open=3, max_trades_day=30, min_ev=0.0),
+    "active":   dict(sens="relaxed", auto_tfs=["5m", "15m", "30m", "1h"], max_open=5, max_trades_day=80, min_ev=0.0),
+    "turbo":    dict(sens="turbo", auto_tfs=["5m", "15m", "30m", "1h"], max_open=5, max_trades_day=200, min_ev=-0.05)}
 
 
 def utc_hm(ms):
@@ -412,11 +421,16 @@ class PaperAccount:
             exit_ms = int(r["t"]) + mode["hz"] * tfm
             if now >= exit_ms - 120000:
                 return None, "signal horizon is already over"
-            max_late = mode["hz"] * tfm * 0.5 if late_ok else max(120000, 0.25 * tfm)
+            max_late = mode["hz"] * tfm * 0.5 if late_ok else max(240000, 0.5 * tfm)
             if now - int(r["t"]) > max_late:
                 return None, "signal is stale (entry would come too late)"
             sig_px = float(r["price"])
             ref = float(ref_price) if ref_price and abs(float(ref_price) / sig_px - 1) < 0.03 else sig_px
+            sl_d0, tp_d0 = abs(sig_px - float(r["sl"])), abs(float(r["tp"]) - sig_px)
+            if side * (ref - sig_px) < -0.5 * sl_d0:                      # price already ran against the signal
+                return None, "price already moved against the signal"
+            if side * (ref - sig_px) > 0.5 * tp_d0:                       # half of the target is already gone
+                return None, "price already moved half-way to the target (too late)"
             slip = cfg["slip_bps"] / 1e4
             sslip = slip * cfg["stop_slip_mult"]
             taker = cfg["taker_fee"] / 100.0

@@ -4,6 +4,7 @@ import time, threading, logging
 from paper_engine import *
 from core import _klines, _to_rows
 log = logging.getLogger("paper")
+REUSE = {"1m": 15, "5m": 12, "15m": 8, "30m": 6, "1h": 4}     # bars a trained model may be re-used (others: 3)
 
 
 class PaperRunner:
@@ -16,6 +17,8 @@ class PaperRunner:
         self.paper_state = "idle"
         self.last_msg = ""
         self._tf_block_logged = set()
+        self._mcache = {}                       # trained models re-used for a few bars (big speed-up)
+        self.cur = None                         # (tf, coin) being analysed right now
         self.started = time.time()
 
     def _paper_set_state(self, text):
@@ -76,22 +79,24 @@ class PaperRunner:
                 except Exception:
                     pass
             return predict_now(raw, paper_profile(key, self.paper.cfg.get("sens", "normal")), MODES[tf], s,
-                               self._peers(tf), dict(self.fund))
+                               self._peers(tf), dict(self.fund), cache=self._mcache, reuse=REUSE.get(tf, 3))
         except Exception as e:
             return {"err": f"{type(e).__name__}: {e}"}
 
     def _paper_scan(self, acc, force, events, errs):
-        """Scan every coin on every allowed timeframe, rank the signals by expected profit, open the best ones."""
+        """Scan every coin on every allowed timeframe. Each timeframe is scanned and traded on its own, fastest first,
+        so a slow scan of a long timeframe can no longer make the fast signals go stale."""
         key = acc.cfg["risk"]
         auto_tf = acc.cfg["tf"] == "auto"
-        now = int(time.time() * 1000)
-        cands, opened, skipped = [], 0, 0
-        for tf in self._paper_tfs():
+        min_ev = float(acc.cfg.get("min_ev", 0.0))
+        opened = skipped = 0
+        for tf in sorted(self._paper_tfs(), key=lambda t: TF_MS[t]):
             mode, tfm = MODES[tf], TF_MS[tf]
+            now = int(time.time() * 1000)
             last_open = (now // tfm) * tfm - tfm            # open time of the latest CLOSED candle
             if not force and now < last_open + tfm + 6000:
                 continue
-            fresh = False
+            fresh, cands = False, []
             for s in SYMBOLS:
                 k = f"{s}|{tf}"
                 coin = s.split("/")[0]
@@ -105,9 +110,11 @@ class PaperRunner:
                     acc.think("SKIP", f"{tf} scan stopped: {why}")
                     break                                    # paused / max positions: nothing to scan for
                 if not fresh:
+                    self.cur = (tf, "data")
                     self._paper_set_state(f"loading {tf} candles")
                     self._paper_refresh_data(tf)
                     fresh = True
+                self.cur = (tf, coin)
                 self._paper_set_state(f"thinking about {coin} {tf}")
                 r = self._paper_predict(s, tf, key)
                 acc.scanned[k] = last_open
@@ -121,8 +128,8 @@ class PaperRunner:
                 fl = r.get("filters") or {}
                 items = list(fl.get("items") or [])
                 if edge:
-                    items.append({"k": "EV (paper)", "v": f"{edge['ev']:+.2f}%", "need": ">0%",
-                                  "st": "ok" if edge["ev"] > 0 else ("near" if edge["ev"] > -0.05 else "fail")})
+                    items.append({"k": "EV (paper)", "v": f"{edge['ev']:+.2f}%", "need": f">{min_ev:g}%",
+                                  "st": "ok" if edge["ev"] > min_ev else ("near" if edge["ev"] > min_ev - 0.05 else "fail")})
                 acc.set_filters(s, tf, fl.get("side", r["side"]), items, fl.get("atr", 0.0), fl.get("cost_atr", 0.0))
                 if r["side"] == 0:
                     pu, pd_ = r["p_up"] * 100, r["p_dn"] * 100
@@ -131,14 +138,22 @@ class PaperRunner:
                     continue
                 if not edge:
                     continue
-                price = r["price"]
                 cands.append({"sym": s, "tf": tf, "mode": mode, "r": r, "edge": edge})
                 acc.think("CANDIDATE", f"{coin} {tf} {'LONG' if r['side'] == 1 else 'SHORT'}: P(win) {edge['pw'] * 100:.0f}% "
                                        f"vs break-even {edge['be_p'] * 100:.0f}% | TP {edge['tp']:.2f}% SL {edge['sl']:.2f}% "
                                        f"cost {edge['cost']:.2f}% | EV {edge['ev']:+.3f}% | hold {edge['hold_h']:.1f}h | "
                                        f"score {edge['score']:+.3f}")
+            o, k2 = self._open_cands(acc, cands, key, force, events, min_ev)
+            opened += o
+            skipped += k2
+        self.cur = None
+        return opened, skipped
+
+    def _open_cands(self, acc, cands, key, force, events, min_ev):
+        opened = skipped = 0
         if not cands:
-            return opened, skipped
+            return 0, 0
+        now = int(time.time() * 1000)
         cands.sort(key=lambda c: c["edge"]["score"], reverse=True)
         acc.set_cands([{"sym": c["sym"], "tf": c["tf"], "side": c["r"]["side"], "pw": c["edge"]["pw"],
                         "be_p": c["edge"]["be_p"], "ev": c["edge"]["ev"], "ev_r": c["edge"]["ev_r"],
@@ -149,8 +164,8 @@ class PaperRunner:
                 f"{c['sym'].split('/')[0]} {c['tf']} ({c['edge']['score']:+.3f})" for c in cands))
         for c in cands:
             coin, e = c["sym"].split("/")[0], c["edge"]
-            if e["ev"] <= 0:
-                acc.think("REJECT", f"{coin} {c['tf']}: EV {e['ev']:+.3f}% is not positive after paper costs")
+            if e["ev"] <= min_ev:
+                acc.think("REJECT", f"{coin} {c['tf']}: EV {e['ev']:+.3f}% is not above the minimum {min_ev:g}% after paper costs")
                 skipped += 1
                 continue
             price = None
@@ -221,7 +236,7 @@ class PaperRunner:
         while True:
             try:
                 self.live_marks()
-                if n % 6 == 0:                      # every 30 s, like the app
+                if n % 2 == 0:                      # every 10 s (the app used 30 s)
                     self.kick()
             except Exception:
                 log.exception("paper loop")
@@ -265,6 +280,13 @@ class PaperRunner:
                 elif k == "auto_tfs" and isinstance(v, list):
                     new[k] = [t for t in v if t in MODES]
             acc.set_cfg(new); self.last_msg = "Paper settings saved."
+        elif name == "preset":
+            pr = PAPER_PRESETS.get(str(body.get("name")))
+            if not pr:
+                raise ValueError("unknown preset")
+            acc.set_cfg(dict(pr))
+            self._tf_block_logged = set()
+            self.last_msg = f"Trading style set to {str(body['name']).upper()}: {sens_text(pr['sens'])}"
         elif name == "trade_last":
             if not last_pred or not last_pred[3].get("side"):
                 self.last_msg = "Run PREDICT first (it must be LONG or SHORT), then press TRADE LAST."
@@ -292,6 +314,29 @@ class PaperRunner:
                        positions=pos, closed=list(acc.closed[-30:])[::-1], log=list(acc.log[-15:])[::-1],
                        thoughts=list(acc.thoughts[-40:])[::-1], cands=list(acc.cands), eq=list(acc.eq_curve[-300:]),
                        start=acc.start)
+        with acc.lock:
+            fstate = {k: dict(v) for k, v in acc.fstate.items()}
+            scanned = dict(acc.scanned)
+        cells, blockers = {}, {}
+        for k, v in fstate.items():
+            its = v.get("items") or []
+            cells[k] = {"t": v.get("t", 0), "side": v.get("side", 0), "items": its,
+                        "ok": sum(1 for i in its if i.get("st") == "ok"), "n": len(its)}
+            if not v.get("side"):
+                for i in its:
+                    if i.get("st") == "fail":
+                        blockers[i["k"]] = blockers.get(i["k"], 0) + 1
+        try:
+            tfs_used = self._paper_tfs()
+        except Exception:
+            tfs_used = []
+        now_ms = int(time.time() * 1000)
+        nxt = {tf: ((now_ms // TF_MS[tf]) + 1) * TF_MS[tf] + 6000 for tf in tfs_used if tf in TF_MS}
+        out["live"] = {"cells": cells, "blockers": sorted(blockers.items(), key=lambda x: -x[1]), "tfs": tfs_used,
+                       "coins": [s.split("/")[0] for s in SYMBOLS], "syms": list(SYMBOLS),
+                       "cur": list(self.cur) if self.cur else None, "next": nxt, "now": now_ms,
+                       "sens_text": sens_text(acc.cfg.get("sens", "normal")), "models_cached": len(self._mcache)}
+        out["presets"] = {k: dict(v) for k, v in PAPER_PRESETS.items()}
         out.update(state=self.paper_state, msg=self.last_msg, uptime=int(time.time() - self.started),
                    next_scan=self._paper_next_scan() if acc.auto else "",
                    fields=[list(f) for f in PAPER_FIELDS], limits={k: list(v) for k, v in PAPER_LIMITS.items()},

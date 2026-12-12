@@ -20,10 +20,14 @@ canvas{width:100%;height:240px;background:var(--panel);border-radius:14px;displa
 .g{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:10px 0}.t{background:#0f121a;border-radius:10px;padding:8px}.t b{display:block;font-size:15px}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.chip{border-radius:12px;padding:4px 10px;font-size:11px;font-weight:700;background:color-mix(in srgb,var(--c) 25%,#0f121a);color:var(--c)}
 nav{position:fixed;bottom:0;left:0;right:0;display:flex;gap:4px;padding:6px 6px calc(10px + env(safe-area-inset-bottom));background:var(--bg);max-width:720px;margin:auto}
-nav button{flex:1;border:0;border-radius:12px;background:var(--panel);color:var(--muted);font-size:10px;padding:11px 0}
+nav button{flex:1;border:0;border-radius:12px;background:var(--panel);color:var(--muted);font-size:9.5px;padding:11px 0;min-width:0}
 nav button.on{background:color-mix(in srgb,var(--green) 30%,var(--panel));color:var(--text);outline:2px solid var(--green)}nav button:disabled{opacity:.4}
 .in{width:100%;padding:11px;border:0;border-radius:12px;background:var(--panel);color:var(--text);font:inherit;margin:4px 0}textarea.in{min-height:90px;font-size:12px}
 .card a{color:var(--text);text-decoration:none;font-weight:700}.card .why{color:#8a94a8}h2{font-size:16px;margin:12px 0 4px}
+.gt{width:100%;border-collapse:separate;border-spacing:3px;font-size:11px;text-align:center}.gt th{color:var(--muted);font-weight:600;padding:3px 0}
+.gt td{border-radius:9px;padding:9px 2px;background:var(--panel);cursor:pointer;line-height:1.25}.gt td.sel{outline:2px solid var(--blue)}
+.gt td.scan{animation:bl 1s infinite}@keyframes bl{50%{opacity:.35}}.gt td.cn{text-align:left;padding-left:8px;font-weight:700;cursor:default}
+.dl{font-size:12px;line-height:1.55}.pr{display:flex;gap:6px}.pr .pill{font-size:11px;padding:10px 2px}
 </style></head><body>
 <h1>POOYA CRYPTO LAB</h1>
 <div id="pg-predict">
@@ -79,11 +83,24 @@ nav button.on{background:color-mix(in srgb,var(--green) 30%,var(--panel));color:
 <button class="act" id="nSave" style="--c:var(--blue);width:100%">SAVE &amp; REFRESH</button>
 <div class="s">Sources are free except X. The model is a word-list heuristic: use it as one input, not as advice. The server refreshes the feed by itself every 5 minutes.</div></div>
 <div id="nCards"></div></div>
+
+<div id="pg-live" hidden>
+<div class="status" id="lst">Loading...</div>
+<div class="row"><button class="act" id="lAuto">AUTO</button><button class="act" id="lScan" style="--c:var(--blue)">SCAN NOW</button></div>
+<div class="m">TRADING STYLE</div><div class="pr" id="lPresets"></div><div class="s" id="lPrDesc"></div>
+<div class="m" style="margin-top:8px">WHAT IT IS ANALYSING <span id="lAge"></span> (tap a cell for details)</div>
+<div id="lGrid"></div><div class="card dl" id="lDetail" hidden></div>
+<div class="m" style="margin-top:8px">WHAT BLOCKS TRADES RIGHT NOW</div><div class="chips" id="lBlock"></div><div class="s" id="lTip"></div>
+<div class="m" style="margin-top:8px">CANDIDATES (passed the filters)</div><div id="lCands"></div>
+<div class="m" style="margin-top:8px">OPEN POSITIONS</div><div id="lPos"></div>
+<div class="m" style="margin-top:8px">LATEST DECISIONS</div><div class="card dl" id="lFeed" style="max-height:340px;overflow:auto"></div>
+<div class="s">The bot looks at each coin when a candle closes. ▲ LONG / ▼ SHORT = the model wants a trade; a number like 3/5 = how many filters pass. Simulation only.</div></div>
 <div id="pg-paper" hidden>
 <div class="status" id="pst">Loading...</div>
 <div class="g" id="ptiles"></div><div class="chips" id="pchips"></div>
 <div class="row"><button class="act" id="pAuto" style="--c:var(--green)">AUTO</button><button class="act" data-a="scan" style="--c:var(--blue)">SCAN NOW</button><button class="act" data-a="trade_last" style="--c:var(--amber)">TRADE LAST</button></div>
 <div class="row"><button class="act" data-a="close_all" data-twice="1" style="--c:var(--red)">CLOSE ALL</button><button class="act" data-a="resume">RESUME</button><button class="act" data-a="reset" data-twice="1" style="--c:var(--red)">RESET</button></div>
+<div class="m" style="margin-top:10px">TRADING STYLE (how often it may trade; position size is unchanged)</div><div class="pr" id="pPresets"></div><div class="s" id="pPrDesc"></div>
 <div class="m" style="margin-top:10px">EQUITY CURVE</div><svg id="peq" viewBox="0 0 300 60" style="width:100%;height:70px;background:var(--panel);border-radius:12px"></svg>
 <div class="m" style="margin-top:10px">OPEN POSITIONS</div><div id="ppos"></div>
 <div class="m" style="margin-top:10px">CLOSED TRADES</div><div id="pclosed"></div>
@@ -91,7 +108,7 @@ nav button.on{background:color-mix(in srgb,var(--green) 30%,var(--panel));color:
 <div class="m" style="margin-top:10px">PAPER SETTINGS</div><div class="card" id="pcfg"></div>
 <div class="row"><a class="act" href="/api/paper/export" style="text-align:center;text-decoration:none">BACKUP</a><label class="act" style="text-align:center">RESTORE<input type="file" id="pimp" accept=".json" hidden></label></div>
 <div class="s">Simulation only: no real orders are ever sent. Not financial advice.</div></div>
-<nav><button class="on" id="nP">PREDICT</button><button id="nC">CANDLES</button><button id="nH">HISTORY</button><button id="nS">SETTINGS</button><button id="nN">SENTIMENT</button><button id="nA">PAPER</button></nav>
+<nav><button class="on" id="nP">PREDICT</button><button id="nC">CANDLES</button><button id="nH">HISTORY</button><button id="nS">SETTINGS</button><button id="nN">SENTIMENT</button><button id="nL">LIVE</button><button id="nA">PAPER</button></nav>
 <script>
 const $=id=>document.getElementById(id),C={green:'#26bf80',red:'#ed4d59',blue:'#408cff',amber:'#f2b333',muted:'#94a3bc',text:'#e6eefa'};
 const S={sym:'BTC/USDT',risk:'mid',tf:'1h',bt:{},busy:false};let cfg,candles=null;
@@ -163,14 +180,15 @@ addEventListener('resize',draw);
 // ================= PAPER TAB =================
 let PS=null,pTimer=null,cfgBuilt=false;const pfm=(v,d=2)=>v==null?'—':Number(v).toLocaleString('en',{minimumFractionDigits:d,maximumFractionDigits:d});
 const hm=ms=>new Date(ms).toISOString().slice(5,16).replace('T',' ');
-const PG={P:'pg-predict',C:'pg-candle',H:'pg-hist',S:'pg-set',N:'pg-news',A:'pg-paper'},NB={P:'nP',C:'nC',H:'nH',S:'nS',N:'nN',A:'nA'};
+const PG={P:'pg-predict',C:'pg-candle',H:'pg-hist',S:'pg-set',N:'pg-news',L:'pg-live',A:'pg-paper'},NB={P:'nP',C:'nC',H:'nH',S:'nS',N:'nN',L:'nL',A:'nA'};
+let lTimer=null;
 function showTab(t){Object.keys(PG).forEach(k=>{$(PG[k]).hidden=k!=t;$(NB[k]).classList.toggle('on',k==t)});
-  clearInterval(pTimer);
-  if(t=='A'){cfgBuilt=false;pLoad();pTimer=setInterval(pLoad,5000)}else if(t=='P')draw();else if(t=='C')cLoad();
+  clearInterval(pTimer);clearInterval(lTimer);
+  if(t=='L'){lLoad();pTimer=setInterval(lLoad,3000);lTimer=setInterval(()=>PS&&lRender(),1000)}else if(t=='A'){cfgBuilt=false;pLoad();pTimer=setInterval(pLoad,5000)}else if(t=='P')draw();else if(t=='C')cLoad();
   else if(t=='H'){hLoad();pTimer=setInterval(hLoad,20000)}else if(t=='S')sLoad();else if(t=='N'){nLoad();pTimer=setInterval(nLoad,30000)}}
 Object.keys(NB).forEach(k=>$(NB[k]).onclick=()=>showTab(k));
 async function pLoad(){try{PS=await api('/api/paper');pRender()}catch(e){$('pst').textContent='Paper error: '+e.message;$('pst').className='status err'}}
-async function pAct(name,body){try{PS=await api('/api/paper/'+name,body||{});pRender(true)}catch(e){$('pst').textContent='Paper error: '+e.message;$('pst').className='status err'}}
+async function pAct(name,body){try{PS=await api('/api/paper/'+name,body||{});if(name=='preset'||name=='cfg')cfgBuilt=false;pRender();if(!$('pg-live').hidden)lRender()}catch(e){$('pst').textContent='Paper error: '+e.message;$('pst').className='status err';if(!$('pg-live').hidden)sset('lst','Error: '+e.message,'err')}}
 document.querySelectorAll('#pg-paper [data-a]').forEach(b=>b.onclick=()=>{
   if(b.dataset.twice&&b.textContent!='TAP AGAIN'){const t=b.textContent;b.textContent='TAP AGAIN';setTimeout(()=>b.textContent=t,3000);return}
   if(b.dataset.twice)b.textContent=b.dataset.a=='reset'?'RESET':'CLOSE ALL';pAct(b.dataset.a)});
@@ -188,9 +206,48 @@ function pRender(){const s=PS,m=s.summary,A=s.auto;
   $('pclosed').innerHTML=s.closed.length?s.closed.map(c=>`<div class="card" style="--c:${c.net>=0?C.green:C.red};padding:9px"><div class="top"><span>${word(c.side)} ${c.sym.split('/')[0]} x${c.lev} <span class="m">${c.reason}</span></span><b style="color:${c.net>=0?C.green:C.red}">${sgn(c.net)} (${sgn(c.roe,1)}%)</b></div><div class="m">${fp(c.entry)} → ${fp(c.exit)} | ${hm(c.t_close)} UTC</div></div>`).join(''):'<div class="card m">No closed trades yet.</div>';
   const kc={CANDIDATE:C.green,PICK:C.blue,REJECT:C.muted,SKIP:C.amber,ERROR:C.red};
   $('pbrain').innerHTML=s.thoughts.length?s.thoughts.map(t=>`<div style="margin:3px 0"><span class="m">${hm(t.t)}</span> <b style="color:${kc[t.k]||C.text}">${t.k}</b> ${t.x}</div>`).join(''):'<span class="m">Nothing yet: turn AUTO on or press SCAN NOW.</span>';
+  presetRow($('pPresets'),$('pPrDesc'));
   if(!cfgBuilt){cfgBuilt=true;const sel=(id,opts,v)=>`<select id="${id}" style="width:100%;padding:9px;border-radius:10px;background:#0f121a;color:var(--text);border:0;margin:3px 0">${opts.map(o=>`<option ${o==v?'selected':''}>${o}</option>`).join('')}</select>`;
-    $('pcfg').innerHTML=`<div class="m">Timeframe</div>${sel('c_tf',['auto',...s.tfs],s.cfg.tf)}<div class="m">Risk</div>${sel('c_risk',['low','mid','high'],s.cfg.risk)}<div class="m">Filter sensitivity</div>${sel('c_sens',s.sens.map(x=>x[0]),s.cfg.sens)}`+s.fields.map(([k,l])=>`<div class="m">${l}</div><input id="c_${k}" type="number" step="any" value="${s.cfg[k]}" style="width:100%;padding:9px;border-radius:10px;background:#0f121a;color:var(--text);border:0;margin:3px 0">`).join('')+`<button class="act" id="cSave" style="width:100%;margin-top:8px;--c:var(--green)">SAVE SETTINGS</button>`;
-    $('cSave').onclick=()=>{const cfg={tf:$('c_tf').value,risk:$('c_risk').value,sens:$('c_sens').value};s.fields.forEach(([k])=>cfg[k]=parseFloat($('c_'+k).value));pAct('cfg',{cfg}).then(()=>cfgBuilt=false)}}}
+    $('pcfg').innerHTML=`<div class="m">Timeframe</div>${sel('c_tf',['auto',...s.tfs],s.cfg.tf)}<div class="m">Auto timeframes (used when Timeframe = auto)</div><div class="row scroll" id="c_tfs">${s.tfs.map(t=>`<button class="pill${(s.cfg.auto_tfs||[]).includes(t)?' on':''}" data-t="${t}">${t}</button>`).join('')}</div><div class="m">Risk (position size per trade)</div>${sel('c_risk',['low','mid','high'],s.cfg.risk)}<div class="m">Filter sensitivity (more sensitive = more trades)</div>${sel('c_sens',s.sens.map(x=>x[0]),s.cfg.sens)}<div class="m">Position sizing</div>${sel('c_size',['risk','margin'],s.cfg.size_mode)}<button class="pill${s.cfg.notify?' on':''}" id="c_notify" style="width:100%;margin:6px 0">TELEGRAM ALERTS ON PAPER OPEN / CLOSE</button>`+s.fields.map(([k,l])=>`<div class="m">${l}</div><input id="c_${k}" type="number" step="any" value="${s.cfg[k]}" style="width:100%;padding:9px;border-radius:10px;background:#0f121a;color:var(--text);border:0;margin:3px 0">`).join('')+`<button class="act" id="cSave" style="width:100%;margin-top:8px;--c:var(--green)">SAVE SETTINGS</button>`;
+    document.querySelectorAll('#c_tfs .pill').forEach(b=>b.onclick=()=>b.classList.toggle('on'));$('c_notify').onclick=()=>$('c_notify').classList.toggle('on');
+    $('cSave').onclick=()=>{const cfg={tf:$('c_tf').value,risk:$('c_risk').value,sens:$('c_sens').value,size_mode:$('c_size').value,notify:$('c_notify').classList.contains('on'),auto_tfs:[...document.querySelectorAll('#c_tfs .pill.on')].map(b=>b.dataset.t)};
+      if(!cfg.auto_tfs.length){$('pst').textContent='Pick at least one auto timeframe';$('pst').className='status err';return}
+      s.fields.forEach(([k])=>{const v=parseFloat($('c_'+k).value);if(!isNaN(v))cfg[k]=v});pAct('cfg',{cfg})}}}
+const PRDESC={careful:'CAREFUL: strict filters, slow timeframes (15m-4h), few trades.',balanced:'BALANCED: normal filters, 15m-4h.',active:'ACTIVE: relaxed filters, 5m-1h, up to 5 positions: clearly more trades.',turbo:'TURBO: loosest filters, 5m-1h, also takes slightly negative-EV signals: many trades, lower quality. Judge it by PROFIT FACTOR after 30+ trades.'};
+const PRSENS={careful:'strict',balanced:'normal',active:'relaxed',turbo:'turbo'};
+function presetRow(box,desc){if(!PS||!PS.presets)return;const cur=Object.keys(PS.presets).find(k=>PRSENS[k]==PS.cfg.sens);
+  box.innerHTML=Object.keys(PS.presets).map(k=>`<button class="pill${k==cur?' on':''}" data-p="${k}" style="--c:${k=='turbo'?'var(--red)':k=='active'?'var(--amber)':'var(--green)'}">${k.toUpperCase()}</button>`).join('');
+  box.querySelectorAll('button').forEach(b=>b.onclick=()=>pAct('preset',{name:b.dataset.p}));
+  desc.textContent=(PRDESC[cur]||'Custom settings.')+'  '+(PS.live?PS.live.sens_text:'')}
+
+// ================= LIVE (what the bot is analysing) =================
+let LSEL=null;
+const ageTxt=ms=>{const s=Math.max(0,Math.round((Date.now()-ms)/1000));return s<90?s+'s':s<5400?Math.round(s/60)+'m':(s/3600).toFixed(1)+'h'};
+const cdTxt=ms=>{const s=Math.max(0,Math.round(ms/1000));return s>=3600?Math.floor(s/3600)+'h'+String(Math.floor(s%3600/60)).padStart(2,'0'):Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
+async function lLoad(){try{PS=await api('/api/paper');lRender()}catch(e){sset('lst','Error: '+e.message,'err')}}
+function lRender(){const s=PS,L=s.live,off=Date.now()-L.now,now=Date.now()-off;
+  sset('lst',`${s.state=='idle'?'idle (waiting for the next candle close)':'NOW: '+s.state}  |  ${s.auto?'AUTO ON':'AUTO OFF'}  |  today ${s.day.trades||0} trades  |  open ${s.positions.length}/${s.cfg.max_open}`+(s.msg?`\n${s.msg}`:''),s.state!='idle'?'busy':'');$('lst').style.whiteSpace='pre-line';
+  $('lAuto').textContent='AUTO: '+(s.auto?'ON':'OFF');$('lAuto').style.setProperty('--c',s.auto?'var(--green)':'#566');
+  presetRow($('lPresets'),$('lPrDesc'));
+  const tfs=L.tfs,cur=L.cur;
+  let t=`<table class="gt"><tr><th></th>${tfs.map(tf=>`<th>${tf}<br><span style="font-weight:400">${L.next[tf]?cdTxt(L.next[tf]-L.now):''}</span></th>`).join('')}</tr>`;
+  L.syms.forEach((sym,i)=>{const coin=L.coins[i];t+=`<tr><td class="cn">${coin}</td>`;
+    tfs.forEach(tf=>{const c=L.cells[sym+'|'+tf],scan=cur&&cur[0]==tf&&(cur[1]==coin||cur[1]=='data'),sel=LSEL==sym+'|'+tf;
+      let txt='—',col=C.muted;
+      if(c){const age=ageTxt(c.t);if(c.side==1){txt=`▲ LONG<br>${age}`;col=C.green}else if(c.side==-1){txt=`▼ SHORT<br>${age}`;col=C.red}else{txt=`${c.ok}/${c.n}<br>${age}`;col=c.n&&c.ok>=c.n-1?C.amber:C.muted}}
+      t+=`<td data-k="${sym}|${tf}" class="${sel?'sel':''}${scan?' scan':''}" style="color:${scan?C.blue:col}">${scan?'…<br>':''}${scan?'analysing':txt}</td>`});t+='</tr>'});
+  $('lGrid').innerHTML=t+'</table>';
+  $('lGrid').querySelectorAll('td[data-k]').forEach(td=>td.onclick=()=>{LSEL=td.dataset.k;lRender()});
+  const d=$('lDetail'),c=LSEL&&L.cells[LSEL];d.hidden=!LSEL;
+  if(LSEL){const [sy,tf]=LSEL.split('|');d.innerHTML=`<b>${sy.split('/')[0]} ${tf}</b> — ${c?(c.side==1?'<span style="color:'+C.green+'">LONG signal</span>':c.side==-1?'<span style="color:'+C.red+'">SHORT signal</span>':'no trade'):'not analysed yet'}`+(c?` <span class="m">(${ageTxt(c.t)} ago)</span>`+c.items.map(i=>`<div style="color:${i.st=='ok'?C.green:i.st=='near'?C.amber:C.red}">${i.st=='ok'?'✓':i.st=='near'?'~':'✗'} ${esc(i.k)}: ${esc(i.v)} <span class="m">(need ${esc(i.need)})</span></div>`).join(''):'')}
+  $('lAge').textContent=`| models cached: ${L.models_cached}`;
+  $('lBlock').innerHTML=L.blockers.length?L.blockers.slice(0,6).map(([k,n])=>`<span class="chip" style="--c:${C.amber}">${esc(k)} ×${n}</span>`).join(''):'<span class="m">Nothing is blocking: waiting for the next scan.</span>';
+  $('lTip').textContent=L.blockers.length?'Loosen it with a more active TRADING STYLE (ACTIVE or TURBO) or add faster timeframes (5m) in PAPER settings.':'';
+  $('lCands').innerHTML=s.cands.length?s.cands.map(c=>`<div class="card" style="--c:${col(c.side)};padding:9px;font-size:12px"><b style="color:${col(c.side)}">${word(c.side)} ${c.sym.split('/')[0]} ${c.tf}</b> &nbsp;P(win) ${(c.pw*100).toFixed(0)}% vs break-even ${(c.be_p*100).toFixed(0)}% · EV ${sgn(c.ev,2)}% · hold ${c.hold_h.toFixed(1)}h <span class="m">${ageTxt(c.t)} ago</span></div>`).join(''):'<div class="card m">No candidate right now.</div>';
+  $('lPos').innerHTML=s.positions.length?s.positions.map(p=>`<div class="card" style="--c:${col(p.side)};padding:9px;font-size:12px"><b style="color:${col(p.side)}">${word(p.side)} ${p.sym.split('/')[0]} ${p.tf}</b> entry ${fp(p.entry)} · now ${fp(p.mark||p.entry)} · <b style="color:${p.unreal>=0?C.green:C.red}">${sgn(p.unreal)} USDT</b><div class="m">stop ${fp(p.sl)} · target ${fp(p.tp)} · opened ${hm(p.t_open)} UTC</div></div>`).join(''):'<div class="card m">No open positions.</div>';
+  const kc={OPEN:C.green,CLOSE:C.blue,CANDIDATE:C.green,PICK:C.blue,REJECT:C.muted,SKIP:C.amber,ERROR:C.red};
+  $('lFeed').innerHTML=s.thoughts.length?s.thoughts.slice(0,30).map(t=>`<div style="margin:3px 0"><span class="m">${hm(t.t)}</span> <b style="color:${kc[t.k]||C.text}">${t.k}</b> ${esc(t.x)}</div>`).join(''):'<span class="m">Nothing yet: turn AUTO on or press SCAN NOW.</span>'}
+$('lAuto').onclick=()=>pAct('auto',{on:!PS.auto});$('lScan').onclick=()=>pAct('scan');
 
 // ================= CANDLES / HISTORY / SETTINGS / SENTIMENT =================
 const TONE={green:C.green,red:C.red,muted:C.muted,amber:C.amber};
@@ -241,7 +298,7 @@ tap2($('hClr'),async()=>{await api('/api/history/clear',{});hLoad();sset('hst','
 // ---- SETTINGS (Telegram) ----
 async function sLoad(){try{const j=await api('/api/settings');$('tChat').value=j.chat_id||'';tog('tAuto',j.auto);tog('tOnly',j.only);tog('tNews',j.news_alerts);
   $('tTok').placeholder=j.has_token?`Token saved ${j.token_hint}${j.token_from_env?' (from server env)':''} — leave empty to keep`:'Bot token';
-  sset('tst',j.has_token&&j.chat_id?'Telegram is configured.'+(j.msg?'  Last: '+j.msg:''):'Set BOTH bot token and chat ID, then SAVE.')}catch(e){sset('tst','Error: '+e.message,'err')}}
+  sset('tst',(j.has_token&&j.chat_id?'Telegram is configured.'+(j.msg?'  Last: '+j.msg:''):'Set BOTH bot token and chat ID, then SAVE.')+'\nStorage: '+(j.storage.remote?'permanent (Upstash)'+(j.storage.error?' - SAVE ERROR '+j.storage.error:''):'TEMPORARY - erased on every deploy/restart; set the Upstash variables'));$('tst').style.whiteSpace='pre-line'}catch(e){sset('tst','Error: '+e.message,'err')}}
 const sBody=()=>({token:$('tTok').value.trim(),chat_id:$('tChat').value.trim(),auto:tog('tAuto'),only:tog('tOnly'),news_alerts:tog('tNews')});
 $('tSave').onclick=async()=>{try{await api('/api/settings',sBody());$('tTok').value='';await sLoad();sset('tst','Saved.','ok')}catch(e){sset('tst','Save error: '+e.message,'err')}};
 $('tFind').onclick=async()=>{sset('tst','Looking for your chat...','busy');try{const j=await api('/api/tg/find',{token:$('tTok').value.trim()});$('tChat').value=j.chat_id;sset('tst','Chat ID found. Press SAVE.','ok')}catch(e){sset('tst',e.message,'err')}};

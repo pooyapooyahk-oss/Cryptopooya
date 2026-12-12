@@ -1233,16 +1233,26 @@ def _filter_report(side, ru, rd, er_, cu, cd, mp, p, atr_pct, tp_pct, rank, lo, 
     return {"side": d, "items": out, "atr": atr_pct * 100, "cost_atr": COST / (atr_pct * 100 + 1e-12)}
 
 
-def predict_now(raw, p, mode, sym=None, peers=None, fund=None):
+def predict_now(raw, p, mode, sym=None, peers=None, fund=None, cache=None, reuse=0):
     """Train on all closed history (same routine as the backtest) and predict from the latest closed candle."""
     hz, tfm = mode["hz"], TF_MS[mode["tf"]]
     own, pf, info = build_frames(raw, mode, p, sym, peers, fund)
     last_idx = len(own) - 2 - hz - EMBARGO
     if last_idx < 400:
         return {"err": "not enough data"}
-    mp = fit_predictor(pooled_train(own, pf, last_idx), hz, tfm, p)
+    mp, ck = None, None
+    last_t = int(own.iloc[-1]["t"])
+    if cache is not None and reuse > 0:           # re-use a recently trained model (the fit is ~90% of the time)
+        ck = (sym, mode["tf"], tuple(sorted((k, round(float(v), 6)) for k, v in p.items() if isinstance(v, (int, float)))))
+        hit = cache.get(ck)
+        if hit and 0 <= (last_t - hit[0]) // tfm <= reuse:
+            mp = hit[1]
     if mp is None:
-        return {"err": "not enough data"}
+        mp = fit_predictor(pooled_train(own, pf, last_idx), hz, tfm, p)
+        if mp is None:
+            return {"err": "not enough data"}
+        if ck is not None:
+            cache[ck] = (last_t, mp)
     last = own.iloc[-1]
     ru, rd, er_, cu, cd = predict_with(mp, last[FEATS].values.astype(float).reshape(1, -1))
     ru, rd, er_, cu, cd = float(ru[0]), float(rd[0]), float(er_[0]), float(cu[0]), float(cd[0])
@@ -1288,7 +1298,58 @@ def fmt_price(v):
     return f"{v:,.2f}" if v >= 10 else f"{v:.4f}"
 
 
+# ---- optional remote storage (Upstash Redis, free) so data survives Render restarts / deploys ----
+_RURL = os.environ.get("UPSTASH_REDIS_REST_URL", "").strip().rstrip("/")
+_RTOK = os.environ.get("UPSTASH_REDIS_REST_TOKEN", "").strip()
+REMOTE = bool(_RURL and _RTOK)
+_RHDR = {"Authorization": "Bearer " + _RTOK}
+_pend, _plock, _rstate, _rlast = {}, threading.Lock(), {"thread": None, "err": ""}, {}
+
+
+def _remote_get(name):
+    r = requests.get(f"{_RURL}/get/lab:{name}", headers=_RHDR, timeout=10)
+    r.raise_for_status()
+    return r.json().get("result")          # None = key does not exist
+
+
+def _remote_set(name, text):
+    r = requests.post(f"{_RURL}/set/lab:{name}", data=text.encode("utf-8"), headers=_RHDR, timeout=15)
+    r.raise_for_status()
+
+
+def _remote_flush():
+    with _plock:
+        items = dict(_pend)
+        _pend.clear()
+    for k, v in items.items():
+        try:
+            _remote_set(k, v)
+            _rlast[k] = v
+            _rstate["err"] = ""
+        except Exception as e:
+            _rstate["err"] = f"{type(e).__name__}"
+            with _plock:
+                _pend.setdefault(k, v)             # retry later (unless a newer value was queued)
+
+
+def _remote_loop():
+    while True:
+        time.sleep(3)
+        _remote_flush()
+
+
+def remote_status():
+    return {"remote": REMOTE, "error": _rstate["err"], "queued": len(_pend)}
+
+
 def load_json(name, default):
+    if REMOTE:
+        try:
+            txt = _remote_get(name)
+            if txt is not None:
+                return json.loads(txt)
+        except Exception:
+            pass                                    # network problem: fall back to the local copy
     try:
         with open(os.path.join(DATA_DIR, name), encoding="utf-8") as f:
             return json.load(f)
@@ -1300,12 +1361,19 @@ def save_json(name, obj):
     try:
         os.makedirs(DATA_DIR, exist_ok=True)
         path = os.path.join(DATA_DIR, name)
+        text = json.dumps(obj, ensure_ascii=False)
         with open(path, "w", encoding="utf-8") as f:
-            json.dump(obj, f, ensure_ascii=False)
+            f.write(text)
         try:
             os.chmod(path, 0o600)           # owner-only (tokens are stored here)
         except Exception:
             pass
+        if REMOTE and _rlast.get(name) != text:       # unchanged data is not re-uploaded (saves free-tier quota)
+            with _plock:
+                _pend[name] = text
+                if _rstate["thread"] is None:
+                    _rstate["thread"] = threading.Thread(target=_remote_loop, daemon=True, name="remote-save")
+                    _rstate["thread"].start()
         return True
     except Exception:
         return False
