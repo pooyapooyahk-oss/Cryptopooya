@@ -637,13 +637,13 @@ def pattern_analyze():
 # ---------------------------- SETTINGS tab (Telegram) ----------------------------
 @app.get("/api/settings")
 def settings_get():
-    return jsonify(NOTE.public())
+    return jsonify(dict(NOTE.public(), storage=core.remote_status()))
 
 
 @app.post("/api/settings")
 def settings_save():
     NOTE.save(request.get_json(force=True))
-    return jsonify(NOTE.public())
+    return jsonify(dict(NOTE.public(), storage=core.remote_status()))
 
 
 @app.post("/api/tg/find")
