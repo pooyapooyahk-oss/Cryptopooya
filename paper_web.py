@@ -7,10 +7,11 @@ log = logging.getLogger("paper")
 
 
 class PaperRunner:
-    def __init__(self, dget, dset, peers, fund, on_prediction):
+    def __init__(self, dget, dset, peers, fund, on_prediction, notify=None):
         self.paper = PaperAccount()
         self._dget, self._dset, self._peers, self.fund = dget, dset, peers, fund
         self.on_prediction = on_prediction
+        self.notify = notify or (lambda text: None)
         self._paper_busy = False
         self.paper_state = "idle"
         self.last_msg = ""
@@ -183,6 +184,12 @@ class PaperRunner:
             log.exception("paper worker")
         finally:
             acc.save()
+            if acc.cfg.get("notify"):
+                for ev in events:                   # paper open/close -> Telegram (like the app's _paper_notify)
+                    try:
+                        self.notify(ev)
+                    except Exception:
+                        log.exception("paper notify")
             self._paper_busy = False
             self.paper_state = "idle"
             self.last_msg = ("Paper error: " + errs[0]) if errs else (
@@ -269,6 +276,8 @@ class PaperRunner:
                     price = None
                 pos, why = acc.open_from_signal(s, mode["tf"], mode, key, r, price, late_ok=True)
                 acc.save()
+                if pos and acc.cfg.get("notify"):
+                    self.notify(paper_fmt_open(pos))
                 self.last_msg = f"Paper position opened on {s.split('/')[0]}" if pos else f"Paper: not opened - {why}"
         else:
             raise ValueError("unknown action")

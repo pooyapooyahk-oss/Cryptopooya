@@ -22,6 +22,8 @@ canvas{width:100%;height:240px;background:var(--panel);border-radius:14px;displa
 nav{position:fixed;bottom:0;left:0;right:0;display:flex;gap:4px;padding:6px 6px calc(10px + env(safe-area-inset-bottom));background:var(--bg);max-width:720px;margin:auto}
 nav button{flex:1;border:0;border-radius:12px;background:var(--panel);color:var(--muted);font-size:10px;padding:11px 0}
 nav button.on{background:color-mix(in srgb,var(--green) 30%,var(--panel));color:var(--text);outline:2px solid var(--green)}nav button:disabled{opacity:.4}
+.in{width:100%;padding:11px;border:0;border-radius:12px;background:var(--panel);color:var(--text);font:inherit;margin:4px 0}textarea.in{min-height:90px;font-size:12px}
+.card a{color:var(--text);text-decoration:none;font-weight:700}.card .why{color:#8a94a8}h2{font-size:16px;margin:12px 0 4px}
 </style></head><body>
 <h1>POOYA CRYPTO LAB</h1>
 <div id="pg-predict">
@@ -36,6 +38,47 @@ nav button.on{background:color-mix(in srgb,var(--green) 30%,var(--panel));color:
 <button class="act" id="bR">REFRESH</button>
 <button class="act" style="--c:var(--amber)" id="bC">CONSENSUS</button></div>
 <div id="res"></div></div>
+
+<div id="pg-candle" hidden>
+<div class="row" id="cCoins"></div><div class="row scroll" id="cTfs"></div>
+<canvas id="cch"></canvas>
+<div class="status" id="cst">Choose a coin and timeframe.</div>
+<div class="card" id="cbadge" style="font-weight:700;font-size:13px">ANALYSIS: press ANALYZE &amp; PREDICT</div>
+<div class="s" style="margin:0 0 6px">Hollow candles after the blue line = pattern-only sketch of the next 2 bars (not guaranteed).</div>
+<div class="card" id="cres" style="font-size:12px;white-space:pre-line"></div>
+<div class="row"><button class="act" id="cAn" style="--c:var(--green);flex:1.5">ANALYZE &amp; PREDICT</button><button class="act" id="cRe" style="--c:var(--blue)">REFRESH</button></div></div>
+
+<div id="pg-hist" hidden>
+<div class="status" id="hst">Loading...</div>
+<div class="card" id="hsum" style="font-size:12px;white-space:pre-line"></div>
+<div id="hcards"></div>
+<div class="row"><button class="act" id="hEv" style="--c:var(--blue)">EVALUATE</button><button class="act" id="hLast" style="--c:var(--green)">SEND LAST</button><button class="act" id="hSum" style="--c:var(--amber)">SEND SUMMARY</button><button class="act" id="hClr">CLEAR</button></div></div>
+
+<div id="pg-set" hidden>
+<h2>Send predictions to a Telegram bot</h2>
+<div class="card m" style="line-height:1.5">1) In Telegram message @BotFather, send /newbot and copy the token.<br>2) Send any message (like /start) to your new bot.<br>3) Paste the token below, press FIND ID, then SAVE and SEND TEST.<br>Best practice on Render: set the environment variables TELEGRAM_TOKEN and TELEGRAM_CHAT_ID instead of typing the token here.</div>
+<input class="in" id="tTok" type="password" placeholder="Bot token (leave empty to keep the saved one)" autocomplete="off">
+<div class="row"><input class="in" id="tChat" placeholder="Chat ID" inputmode="numeric" style="margin:0"><button class="act" id="tFind" style="flex:.4">FIND ID</button></div>
+<button class="pill" id="tAuto" style="width:100%;margin:4px 0;--c:var(--green)">AUTO-SEND WHEN SIGNAL CHANGES</button>
+<button class="pill" id="tOnly" style="width:100%;margin:4px 0;--c:var(--green)">ONLY SEND LONG / SHORT SIGNALS</button>
+<button class="pill" id="tNews" style="width:100%;margin:4px 0;--c:var(--amber)">SEND STRONG NEWS ALERTS</button>
+<div class="row"><button class="act" id="tSave" style="--c:var(--blue)">SAVE</button><button class="act" id="tTest">SEND TEST</button></div>
+<div class="status" id="tst">&nbsp;</div>
+<div class="s">Paper-trading settings (leverage, fees, timeframes, risk, sensitivity, Telegram open/close alerts) are at the bottom of the PAPER tab. The token is stored on the server and is never sent back to this page. Set APP_PASSWORD on Render so only you can open this app. If a token leaks, revoke it in @BotFather.</div></div>
+
+<div id="pg-news" hidden>
+<div class="status" id="nst">Loading...</div>
+<div class="row scroll" id="nBadges"></div>
+<div class="row"><button class="act" id="nRef" style="--c:var(--green)">REFRESH</button><button class="pill on" id="nPrice">PRICE ONLY</button><button class="act" id="nSrc" style="--c:var(--blue)">SOURCES</button></div>
+<div class="card" id="nPanel" hidden>
+<div class="m">RSS feeds (one URL per line)</div><textarea class="in" id="nRss" style="min-height:140px"></textarea>
+<div class="m">Public Telegram channels (name only, one per line)</div><textarea class="in" id="nTg" style="min-height:60px"></textarea>
+<div class="row"><button class="pill" id="nCc">CRYPTOCOMPARE</button><button class="pill" id="nRd">REDDIT</button></div>
+<div class="m">Optional: X API bearer token + usernames (latest post of each, max 20)</div>
+<input class="in" id="nXt" type="password" placeholder="X API Bearer Token (empty = keep saved)" autocomplete="off"><textarea class="in" id="nXu"></textarea>
+<button class="act" id="nSave" style="--c:var(--blue);width:100%">SAVE &amp; REFRESH</button>
+<div class="s">Sources are free except X. The model is a word-list heuristic: use it as one input, not as advice. The server refreshes the feed by itself every 5 minutes.</div></div>
+<div id="nCards"></div></div>
 <div id="pg-paper" hidden>
 <div class="status" id="pst">Loading...</div>
 <div class="g" id="ptiles"></div><div class="chips" id="pchips"></div>
@@ -48,7 +91,7 @@ nav button.on{background:color-mix(in srgb,var(--green) 30%,var(--panel));color:
 <div class="m" style="margin-top:10px">PAPER SETTINGS</div><div class="card" id="pcfg"></div>
 <div class="row"><a class="act" href="/api/paper/export" style="text-align:center;text-decoration:none">BACKUP</a><label class="act" style="text-align:center">RESTORE<input type="file" id="pimp" accept=".json" hidden></label></div>
 <div class="s">Simulation only: no real orders are ever sent. Not financial advice.</div></div>
-<nav><button class="on" id="nP">PREDICT</button><button disabled>CANDLES</button><button disabled>HISTORY</button><button disabled>SETTINGS</button><button disabled>SENTIMENT</button><button id="nA">PAPER</button></nav>
+<nav><button class="on" id="nP">PREDICT</button><button id="nC">CANDLES</button><button id="nH">HISTORY</button><button id="nS">SETTINGS</button><button id="nN">SENTIMENT</button><button id="nA">PAPER</button></nav>
 <script>
 const $=id=>document.getElementById(id),C={green:'#26bf80',red:'#ed4d59',blue:'#408cff',amber:'#f2b333',muted:'#94a3bc',text:'#e6eefa'};
 const S={sym:'BTC/USDT',risk:'mid',tf:'1h',bt:{},busy:false};let cfg,candles=null;
@@ -120,9 +163,12 @@ addEventListener('resize',draw);
 // ================= PAPER TAB =================
 let PS=null,pTimer=null,cfgBuilt=false;const pfm=(v,d=2)=>v==null?'—':Number(v).toLocaleString('en',{minimumFractionDigits:d,maximumFractionDigits:d});
 const hm=ms=>new Date(ms).toISOString().slice(5,16).replace('T',' ');
-function showTab(t){$('pg-predict').hidden=t!='P';$('pg-paper').hidden=t!='A';$('nP').classList.toggle('on',t=='P');$('nA').classList.toggle('on',t=='A');
-  clearInterval(pTimer);if(t=='A'){cfgBuilt=false;pLoad();pTimer=setInterval(pLoad,5000)}else draw()}
-$('nP').onclick=()=>showTab('P');$('nA').onclick=()=>showTab('A');
+const PG={P:'pg-predict',C:'pg-candle',H:'pg-hist',S:'pg-set',N:'pg-news',A:'pg-paper'},NB={P:'nP',C:'nC',H:'nH',S:'nS',N:'nN',A:'nA'};
+function showTab(t){Object.keys(PG).forEach(k=>{$(PG[k]).hidden=k!=t;$(NB[k]).classList.toggle('on',k==t)});
+  clearInterval(pTimer);
+  if(t=='A'){cfgBuilt=false;pLoad();pTimer=setInterval(pLoad,5000)}else if(t=='P')draw();else if(t=='C')cLoad();
+  else if(t=='H'){hLoad();pTimer=setInterval(hLoad,20000)}else if(t=='S')sLoad();else if(t=='N'){nLoad();pTimer=setInterval(nLoad,30000)}}
+Object.keys(NB).forEach(k=>$(NB[k]).onclick=()=>showTab(k));
 async function pLoad(){try{PS=await api('/api/paper');pRender()}catch(e){$('pst').textContent='Paper error: '+e.message;$('pst').className='status err'}}
 async function pAct(name,body){try{PS=await api('/api/paper/'+name,body||{});pRender(true)}catch(e){$('pst').textContent='Paper error: '+e.message;$('pst').className='status err'}}
 document.querySelectorAll('#pg-paper [data-a]').forEach(b=>b.onclick=()=>{
@@ -145,4 +191,78 @@ function pRender(){const s=PS,m=s.summary,A=s.auto;
   if(!cfgBuilt){cfgBuilt=true;const sel=(id,opts,v)=>`<select id="${id}" style="width:100%;padding:9px;border-radius:10px;background:#0f121a;color:var(--text);border:0;margin:3px 0">${opts.map(o=>`<option ${o==v?'selected':''}>${o}</option>`).join('')}</select>`;
     $('pcfg').innerHTML=`<div class="m">Timeframe</div>${sel('c_tf',['auto',...s.tfs],s.cfg.tf)}<div class="m">Risk</div>${sel('c_risk',['low','mid','high'],s.cfg.risk)}<div class="m">Filter sensitivity</div>${sel('c_sens',s.sens.map(x=>x[0]),s.cfg.sens)}`+s.fields.map(([k,l])=>`<div class="m">${l}</div><input id="c_${k}" type="number" step="any" value="${s.cfg[k]}" style="width:100%;padding:9px;border-radius:10px;background:#0f121a;color:var(--text);border:0;margin:3px 0">`).join('')+`<button class="act" id="cSave" style="width:100%;margin-top:8px;--c:var(--green)">SAVE SETTINGS</button>`;
     $('cSave').onclick=()=>{const cfg={tf:$('c_tf').value,risk:$('c_risk').value,sens:$('c_sens').value};s.fields.forEach(([k])=>cfg[k]=parseFloat($('c_'+k).value));pAct('cfg',{cfg}).then(()=>cfgBuilt=false)}}}
+
+// ================= CANDLES / HISTORY / SETTINGS / SENTIMENT =================
+const TONE={green:C.green,red:C.red,muted:C.muted,amber:C.amber};
+const esc=s=>String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+const sset=(id,t,k='')=>{$(id).textContent=t;$(id).className='status '+k};
+const safeUrl=u=>/^https?:\/\//i.test(u||'')?u:'';
+async function jobWait(path,body){const {id}=await api(path,body||{});for(;;){await new Promise(r=>setTimeout(r,1500));const j=await api('/api/job/'+id);if(j.state=='running')continue;if(j.state=='error')throw new Error(j.error);return j.result}}
+const tap2=(b,fn)=>{b.onclick=()=>{if(b.textContent!='TAP AGAIN'){const t=b.textContent;b.dataset.t=t;b.textContent='TAP AGAIN';setTimeout(()=>{if(b.textContent=='TAP AGAIN')b.textContent=t},3000);return}b.textContent=b.dataset.t;fn()}};
+const tog=(id,v)=>{if(v!==undefined)$(id).classList.toggle('on',!!v);return $(id).classList.contains('on')};
+['tAuto','tOnly','tNews','nCc','nRd','nPrice'].forEach(i=>$(i).addEventListener('click',()=>$(i).classList.toggle('on')));
+
+// ---- CANDLES ----
+const CS={sym:'BTC/USDT',tf:'5m',data:null,fc:null};
+function drawC(){const cv=$('cch'),d=devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;if(!w)return;cv.width=w*d;cv.height=h*d;const x=cv.getContext('2d');x.scale(d,d);x.clearRect(0,0,w,h);
+  const real=CS.data;if(!real)return;const all=real.concat(CS.fc||[]),lo=Math.min(...all.map(k=>k[3])),hi=Math.max(...all.map(k=>k[2])),pad=(hi-lo)*.06||1,y=v=>h-14-(v-lo+pad)/(hi-lo+2*pad)*(h-28),bw=w/all.length;
+  all.forEach((k,i)=>{const fc=i>=real.length,cc=k[4]>=k[1]?C.green:C.red,cx=i*bw+bw/2;x.strokeStyle=x.fillStyle=cc;x.lineWidth=1;x.beginPath();x.moveTo(cx,y(k[2]));x.lineTo(cx,y(k[3]));x.stroke();
+    const t=y(Math.max(k[1],k[4])),bh=Math.max(1,Math.abs(y(k[1])-y(k[4])));fc?x.strokeRect(cx-bw*.35,t,bw*.7,bh):x.fillRect(cx-bw*.35,t,bw*.7,bh)});
+  if(CS.fc&&CS.fc.length){const sx=real.length*bw;x.strokeStyle=C.blue;x.setLineDash([4,4]);x.beginPath();x.moveTo(sx,0);x.lineTo(sx,h);x.stroke();x.setLineDash([])}}
+async function cLoad(){sset('cst',`Loading ${CS.sym} ${CS.tf} candles...`,'busy');CS.fc=null;
+  try{const sym=CS.sym,tf=CS.tf,j=await api(`/api/pattern?sym=${encodeURIComponent(sym)}&tf=${encodeURIComponent(tf)}`);if(sym!=CS.sym||tf!=CS.tf)return;CS.data=j.c.slice(-60);drawC();
+    const l=j.latest;sset('cst',`${sym} ${tf} | latest CLOSED candle | ${j.n} loaded`);
+    $('cres').textContent=`Latest: ${l.pattern} (${l.bias}${l.strength?`, strength ${Math.round(l.strength*100)}%`:''})\n${l.detail}`}
+  catch(e){sset('cst','Candle download error: '+e.message,'err')}}
+const cReset=()=>{CS.fc=null;$('cbadge').style.color='';$('cbadge').textContent='ANALYSIS: press ANALYZE & PREDICT';cLoad()};
+$('cRe').onclick=cLoad;
+$('cAn').onclick=async()=>{sset('cst',`Pattern scan ${CS.sym} ${CS.tf}: detecting shapes & sketching next candles...`,'busy');
+  try{const j=await api('/api/pattern/analyze',{sym:CS.sym,tf:CS.tf});CS.data=j.c.slice(-60);CS.fc=j.forecast;drawC();
+    $('cbadge').style.color=j.side==1?C.green:j.side==-1?C.red:C.amber;
+    $('cbadge').textContent=`${j.word} | ${j.pattern} | strength ${Math.round(j.strength*100)}% | sketching ${j.n_ahead} candles`;
+    $('cres').textContent=`${j.pattern} (${j.bias}) | close ${fp(j.price)}\nPattern sketch end ~ ${fp(j.projected)} (${sgn(j.pct,3)}%) over next ${j.n_ahead} bars\n`+(j.also.length?`Also seen: ${j.also.join(' · ')}\n`:'')+'Pure candlestick-pattern shapes only — not trend/ML and not a guarantee.';
+    sset('cst',`${CS.sym} ${CS.tf} pattern forecast drawn (${j.n_ahead} hollow candles) · saved to history.`,'ok')}
+  catch(e){sset('cst','Analysis error: '+e.message,'err')}};
+
+// ---- HISTORY ----
+function hRender(j){const s=j.summary,jd=s.judged;
+  let t=`🤖 Bot score: ${s.score>=0?'+':''}${s.score}   (hits ${s.hits} / misses ${s.misses})\n${s.label}\nSaved here: ${s.saved}/${s.cap}   pending checks: ${s.pending}\n`;
+  t+=jd?`Judged: ${jd.ok}/${jd.n} correct (${jd.pct.toFixed(0)}%, CI ${jd.lo.toFixed(0)}-${jd.hi.toFixed(0)}%)  avg ${sgn(jd.avg,3)}%`:'No judged signals yet — press EVALUATE after each horizon ends.';
+  if(s.evaluating)t+='\nEvaluating open predictions…';$('hsum').textContent=t;
+  $('hcards').innerHTML=j.cards.length?j.cards.map(c=>`<div class="card" style="--c:${TONE[c.color]};font-size:12px"><b>${esc(c.head)}</b>${c.lines.map(l=>'<div>'+esc(l)+'</div>').join('')}<div style="color:${TONE[c.color]}">${esc(c.verdict)}</div></div>`).join(''):'<div class="m" style="text-align:center">No predictions yet: run PREDICT or ANALYZE.</div>'}
+async function hLoad(){try{hRender(await api('/api/history'));if($('hst').className.includes('err'))sset('hst','')}catch(e){sset('hst','History error: '+e.message,'err')}}
+$('hEv').onclick=async()=>{sset('hst','Evaluating open predictions...','busy');$('hEv').disabled=true;
+  try{const r=await jobWait('/api/history/evaluate');await hLoad();sset('hst',r.n?`Evaluated ${r.n} · bot ${r.gained>=0?'+':''}${r.gained} pts · score ${r.score>=0?'+':''}${r.score}`:'Nothing to evaluate yet (horizons still running).','ok')}
+  catch(e){sset('hst','Evaluate error: '+e.message,'err')}finally{$('hEv').disabled=false}};
+const hSend=what=>async()=>{try{await api('/api/history/send',{what});sset('hst','Queued for Telegram.','ok')}catch(e){sset('hst',e.message,'err')}};
+$('hLast').onclick=hSend('last');$('hSum').onclick=hSend('summary');
+tap2($('hClr'),async()=>{await api('/api/history/clear',{});hLoad();sset('hst','History cleared (bot score kept).','ok')});
+
+// ---- SETTINGS (Telegram) ----
+async function sLoad(){try{const j=await api('/api/settings');$('tChat').value=j.chat_id||'';tog('tAuto',j.auto);tog('tOnly',j.only);tog('tNews',j.news_alerts);
+  $('tTok').placeholder=j.has_token?`Token saved ${j.token_hint}${j.token_from_env?' (from server env)':''} — leave empty to keep`:'Bot token';
+  sset('tst',j.has_token&&j.chat_id?'Telegram is configured.'+(j.msg?'  Last: '+j.msg:''):'Set BOTH bot token and chat ID, then SAVE.')}catch(e){sset('tst','Error: '+e.message,'err')}}
+const sBody=()=>({token:$('tTok').value.trim(),chat_id:$('tChat').value.trim(),auto:tog('tAuto'),only:tog('tOnly'),news_alerts:tog('tNews')});
+$('tSave').onclick=async()=>{try{await api('/api/settings',sBody());$('tTok').value='';await sLoad();sset('tst','Saved.','ok')}catch(e){sset('tst','Save error: '+e.message,'err')}};
+$('tFind').onclick=async()=>{sset('tst','Looking for your chat...','busy');try{const j=await api('/api/tg/find',{token:$('tTok').value.trim()});$('tChat').value=j.chat_id;sset('tst','Chat ID found. Press SAVE.','ok')}catch(e){sset('tst',e.message,'err')}};
+$('tTest').onclick=async()=>{sset('tst','Sending test...','busy');try{await api('/api/settings',sBody());$('tTok').value='';await api('/api/tg/test',{});sset('tst','Test message sent.','ok')}catch(e){sset('tst',e.message,'err')}};
+
+// ---- SENTIMENT ----
+const NS={f:'ALL'};
+async function nLoad(){try{const j=await api(`/api/news?filter=${encodeURIComponent(NS.f)}&price_only=${tog('nPrice')?1:0}`);
+  $('nBadges').innerHTML=j.badges.map(b=>`<button class="pill${b.k==NS.f?' on':''}" data-k="${b.k}" style="--c:${TONE[b.c]};min-width:78px;font-size:11px">${b.k}<br>${b.n?b.label+' '+b.val:'—'}</button>`).join('');
+  $('nBadges').querySelectorAll('button').forEach(b=>b.onclick=()=>{NS.f=b.dataset.k;nLoad()});
+  sset('nst',`${j.items.length} items  |  ${j.fng||''}\n${j.info||''}`.trim(),j.busy?'busy':'');$('nst').style.whiteSpace='pre-line';
+  $('nCards').innerHTML=j.items.length?j.items.map(i=>{const u=safeUrl(i.url),t=u?`<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(i.title)}</a>`:`<b>${esc(i.title)}</b>`;
+    return `<div class="card" style="--c:${TONE[i.c]};font-size:12.5px"><div class="m">${esc(i.src)}  |  ${esc(i.ago)}</div>${t}${i.coins.map(c=>`<div style="color:${TONE[c.c]};font-size:11.5px"><b>${esc(c.coin)}: ${esc(c.label)} ${c.pct}%</b> <span class="why">${esc(c.why)}</span></div>`).join('')}</div>`}).join(''):'<div class="m" style="text-align:center;padding:14px">No matching items yet. Press REFRESH (the server needs a minute on first start).</div>'}
+  catch(e){sset('nst','News error: '+e.message,'err')}}
+$('nPrice').addEventListener('click',nLoad);
+$('nRef').onclick=async()=>{sset('nst','Fetching news, Reddit, Telegram...','busy');try{await api('/api/news/refresh',{});setTimeout(nLoad,6000);setTimeout(nLoad,15000)}catch(e){sset('nst',e.message,'err')}};
+$('nSrc').onclick=async()=>{const p=$('nPanel');p.hidden=!p.hidden;if(!p.hidden){try{const j=await api('/api/news/sources');$('nRss').value=j.rss;$('nTg').value=j.tg;tog('nCc',j.cc);tog('nRd',j.reddit);$('nXu').value=j.x_users;$('nXt').placeholder=j.has_x_token?'X token saved — leave empty to keep':'X API Bearer Token (optional)'}catch(e){sset('nst',e.message,'err')}}};
+$('nSave').onclick=async()=>{try{await api('/api/news/sources',{rss:$('nRss').value,tg:$('nTg').value,cc:tog('nCc'),reddit:tog('nRd'),x_token:$('nXt').value.trim(),x_users:$('nXu').value});$('nXt').value='';$('nPanel').hidden=true;sset('nst','Sources saved. Refreshing...','busy');setTimeout(nLoad,8000)}catch(e){sset('nst','Could not save sources: '+e.message,'err')}};
+
+(async()=>{while(!cfg)await new Promise(r=>setTimeout(r,200));
+  pills($('cCoins'),cfg.symbols.map(s=>({k:s,t:s.split('/')[0]})),()=>CS.sym,k=>CS.sym=k,cReset);
+  pills($('cTfs'),(cfg.candle_tfs||['5m','15m','1h','4h','1d']).map(t=>({k:t,t:t.toUpperCase()})),()=>CS.tf,k=>CS.tf=k,cReset)})();
+addEventListener('resize',()=>{if(!$('pg-candle').hidden)drawC()});
 </script></body></html>
