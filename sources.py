@@ -280,13 +280,97 @@ def _klines_one(src, sym, tf, start_ms, limit):
     raise ValueError("source has no candles: " + str(src))
 
 
+# ---- automatic fail-over for candles ----
+# If the chosen source keeps failing, the next working source takes over for RETRY_S seconds, then the chosen one is
+# tried again. Series of different sources live in different cache files, so nothing is ever mixed.
+CANDLE_ORDER = ["binance", "kucoin", "nobitex", "wallex", "tabdeal"]
+FAILS_TO_SWITCH, RETRY_S = 3, 600
+_H = {"active": None, "until": 0.0, "fails": 0, "log": [], "busy": False}
+_hl = threading.Lock()
+ON_SWITCH = None            # app.py sets a function(old, new) that clears memory caches and reloads the candles
+
+
+def _note(msg):
+    _H["log"] = (_H["log"] + [time.strftime("%H:%M:%S") + " " + msg])[-8:]
+    log.warning("sources: %s", msg)
+
+
+def active():
+    """The source candles come from right now (the chosen one, or a stand-in while it is down)."""
+    back = None
+    with _hl:
+        if _H["active"] and time.time() >= _H["until"]:
+            back, _H["active"], _H["fails"] = _H["active"], None, FAILS_TO_SWITCH - 1   # one failure = switch again
+            _note(f"trying {CFG['source']} again")
+        src = _H["active"] or CFG["source"]
+    if back and ON_SWITCH:
+        try:
+            ON_SWITCH(back, CFG["source"])
+        except Exception:
+            pass
+    return src
+
+
+def health():
+    with _hl:
+        return {"active": _H["active"] or CFG["source"], "standin": bool(_H["active"]),
+                "until": int(_H["until"]) if _H["active"] else 0, "log": list(_H["log"])}
+
+
+def reset_health():
+    with _hl:
+        _H.update(active=None, until=0.0, fails=0)
+
+
+def _failover(failed):
+    """Pick the next source that really gives candles. Returns its id or None."""
+    for cand in CANDLE_ORDER + (["custom"] if CFG["custom_url"] else []):
+        if cand == failed or cand == CFG["source"] and failed != CFG["source"]:
+            continue
+        try:
+            rows = _klines_one(cand, "BTC/USDT", "1h", None, 3)
+            if rows:
+                return cand
+        except Exception:
+            continue
+    return None
+
+
 def klines(sym, tf, start_ms=None, limit=1000, fallback=False):
-    """Binance-style rows (ascending) from the selected source. fallback=True (display only!) lets Binance answer
-    when the selected source cannot, e.g. weekly/monthly candles on a source that does not have them."""
-    src = CFG["source"]
+    """Binance-style rows (ascending) from the active source. After a few failures in a row the next working source
+    takes over (this call still raises, the next ones use the new source). fallback=True (display only!) lets Binance
+    answer when the source cannot, e.g. weekly candles on a source that does not have them."""
+    src = active()
     try:
-        return _klines_one(src, sym, tf, start_ms, limit)
-    except Exception:
+        rows = _klines_one(src, sym, tf, start_ms, limit)
+        _H["fails"] = 0
+        return rows
+    except Exception as e:
+        switch = None
+        if CFG["fallback"] and not isinstance(e, ValueError):         # ValueError = "this source has no such timeframe"
+            with _hl:
+                _H["fails"] += 1
+                go = _H["fails"] >= FAILS_TO_SWITCH and not _H["busy"]
+                if go:
+                    _H["busy"] = True
+            if go:
+                try:
+                    nxt = _failover(src)
+                    with _hl:
+                        _H["fails"] = 0
+                        if nxt:
+                            _H["active"], _H["until"] = nxt, time.time() + RETRY_S
+                            _note(f"{src} is not answering ({type(e).__name__}) - using {nxt} for {RETRY_S // 60} min")
+                            switch = nxt
+                        else:
+                            _note(f"{src} is not answering and no other source works")
+                finally:
+                    _H["busy"] = False
+        if switch and ON_SWITCH:
+            try:
+                ON_SWITCH(src, switch)
+            except Exception:
+                pass
         if fallback and src != "binance":
             return _klines_one("binance", sym, tf, start_ms, limit)
         raise

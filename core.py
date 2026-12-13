@@ -130,7 +130,7 @@ def _frame(rows):
 
 
 def cache_path(symbol, tf):
-    src = sources.CFG.get("source", "binance")          # series of different sources are never mixed in one file
+    src = sources.active()          # series of different sources are never mixed in one file
     pre = "" if src == "binance" else src + "_"
     return os.path.join(CACHE_DIR, f"{pre}{symbol.replace('/', '_')}_{tf}.csv")
 

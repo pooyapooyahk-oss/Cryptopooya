@@ -62,7 +62,7 @@ nav button.on{background:color-mix(in srgb,var(--green) 30%,var(--panel));color:
 <div class="m">Live price of open positions</div><select class="in" id="srcPx"></select>
 <div class="m">Custom URL (only for CUSTOM / when Tabdeal needs another address)</div><input class="in" id="srcCustom" placeholder="https://api1.tabdeal.org/r/api/v1" autocomplete="off">
 <div class="m">CoinMarketCap API key (price only)</div><input class="in" id="srcCmc" type="password" autocomplete="off">
-<button class="pill" id="srcFb" style="width:100%;margin:4px 0;--c:var(--green)">IF THE PRICE SOURCE FAILS, TRY THE OTHERS</button>
+<button class="pill" id="srcFb" style="width:100%;margin:4px 0;--c:var(--green)">IF A SOURCE FAILS, SWITCH TO THE NEXT ONE AUTOMATICALLY</button>
 <div class="row"><button class="act" id="srcSave" style="--c:var(--blue)">SAVE SOURCE</button><button class="act" id="srcTest" style="--c:var(--green)">TEST</button></div>
 <div class="status" id="srcSt">&nbsp;</div>
 <h2>Send predictions to a Telegram bot</h2>
@@ -286,9 +286,9 @@ $('tTest').onclick=async()=>{sset('tst','Sending test...','busy');try{await api(
 let warmT=null;
 async function warmPoll(){clearTimeout(warmT);
   try{const w=await api('/api/warm'),el=$('warm');
-    if(w.state=='running'){el.textContent=`Loading market data: ${w.done}/${w.total} series (${w.source}) ${w.secs}s - PREDICT is faster once this is done`;warmT=setTimeout(warmPoll,1500)}
+    if(w.state=='running'){el.textContent=`Loading market data: ${w.done}/${w.total} series (${w.source}) ${w.secs}s - the bot starts analysing when this is done`;warmT=setTimeout(warmPoll,1500)}
     else if(w.state=='idle'){warmT=setTimeout(warmPoll,3000)}
-    else{el.textContent=`Market data ready: ${w.total} series from ${w.source} in ${w.secs}s`+(w.errors&&w.errors.length?` - problems: ${w.errors.slice(0,3).join(', ')}`:'')}}
+    else{el.textContent=`Market data ready: ${w.total} series from ${w.source} in ${w.secs}s`+(w.standin?` | STAND-IN: ${w.primary} is not answering`:'')+(w.errors&&w.errors.length?` - problems: ${w.errors.slice(0,3).join(', ')}`:'')}}
   catch(e){warmT=setTimeout(warmPoll,5000)}}
 warmPoll();
 
@@ -299,7 +299,7 @@ async function srcLoad(){try{SRC=await api('/api/source');
   $('srcSel').innerHTML=SRC.list.filter(s=>s.candles).map(s=>`<option value="${s.id}">${esc(s.label)}</option>`).join('');$('srcSel').value=SRC.source;
   $('srcPx').innerHTML='<option value="same">Same as candles</option>'+SRC.list.map(s=>`<option value="${s.id}">${esc(s.label)}${s.candles?'':' (price only)'}</option>`).join('');$('srcPx').value=SRC.price_source;
   $('srcCustom').value=SRC.custom_url||'';$('srcCmc').placeholder=SRC.has_cmc_key?`Key saved ${SRC.cmc_hint} - leave empty to keep`:'API key (optional)';
-  tog('srcFb',SRC.fallback);srcNote();sset('srcSt',`Now using: candles from ${SRC.source}, prices from ${SRC.price_source=='same'?SRC.source:SRC.price_source}.`)}
+  tog('srcFb',SRC.fallback);srcNote();sset('srcSt',`Now using: candles from ${SRC.health.active}${SRC.health.standin?' (stand-in, '+SRC.source+' is not answering)':''}, prices from ${SRC.price_source=='same'?SRC.source:SRC.price_source}.`+(SRC.health.log.length?' | '+SRC.health.log.slice(-2).join(' | '):''))}
   catch(e){sset('srcSt','Source error: '+e.message,'err')}}
 $('srcSel').onchange=srcNote;$('srcFb').addEventListener('click',()=>$('srcFb').classList.toggle('on'));
 $('srcSave').onclick=async()=>{sset('srcSt','Saving...','busy');

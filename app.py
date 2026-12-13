@@ -165,7 +165,7 @@ def warmup():
             return
         tfs = warm_tfs()
         WARM.update(state="running", done=0, total=len(tfs) * len(SYMBOLS), t0=time.time(), secs=0.0,
-                    source=sources.CFG["source"], errors=[])
+                    source=sources.active(), errors=[])
     keys = [(s, tf) for tf in tfs for s in SYMBOLS]
 
     def one(k):
@@ -254,7 +254,27 @@ def warm_state():
     w = dict(WARM)
     if w["state"] == "running":
         w["secs"] = round(time.time() - w["t0"], 1)
+    hh = sources.health()
+    w["standin"], w["primary"] = hh["standin"], sources.CFG["source"]
     return jsonify(w)
+
+
+def _on_switch(old, new):
+    """Candles now come from another source: forget what is in memory and reload (cache files are per source)."""
+    def go():
+        with LOCK:
+            DATA.clear()
+        UCACHE.clear()
+        PAPER._mcache.clear()
+        for _ in range(120):                                  # wait for a running warm-up, then start a fresh one
+            if WARM["state"] != "running":
+                break
+            time.sleep(1)
+        warmup()
+    threading.Thread(target=go, daemon=True, name="failover").start()
+
+
+sources.ON_SWITCH = _on_switch
 
 
 def source_public():
@@ -262,7 +282,7 @@ def source_public():
     return {"source": c["source"], "price_source": c["price_source"], "fallback": c["fallback"],
             "custom_url": c["custom_url"], "has_cmc_key": bool(c["cmc_key"]),
             "cmc_hint": ("..." + c["cmc_key"][-4:]) if len(c["cmc_key"]) > 8 else "",
-            "list": sources.LIST, "warm": dict(WARM)}
+            "list": sources.LIST, "warm": dict(WARM), "health": sources.health()}
 
 
 @app.get("/api/source")
@@ -293,10 +313,12 @@ def source_save():
             return jsonify(error="custom URL must be a public http(s) address"), 400
         new["custom_url"] = u
     sources.configure(new)
+    sources.reset_health()
     if sources.CFG["source"] != old["source"] or sources.CFG["custom_url"] != old["custom_url"]:
         t = sources.test(sources.CFG["source"])            # never switch to a source that cannot give candles
         if t["candles"] is None or any(e.startswith("candles") for e in t["errors"]):
             sources.configure(old)
+            sources.reset_health()
             return jsonify(error="not switched - " + "; ".join(t["errors"] or ["no candles"])), 400
     save_json(SRC_FILE, dict(sources.CFG))
     if sources.CFG["source"] != old["source"] or sources.CFG["custom_url"] != old["custom_url"]:
