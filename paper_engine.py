@@ -24,7 +24,21 @@ SENS_LEVELS = {            # top_x multiplies the "top X% most confident bars" s
     "turbo":       dict(label="TURBO",       top_x=5.0, ev_margin=-0.05, tp_cost_x=0.7, reg_lo=0.0, reg_hi=1.0)}
 
 
-def paper_profile(key, sens):
+# Entry filters the user can turn on/off in SETTINGS (True = filter active = harder to enter)
+FILTER_KEYS = ("f_top", "f_er", "f_regime", "f_cost", "f_ev", "f_soft", "f_stale", "f_liq")
+FILTER_DEFS = [
+    ("f_top", "Top-confidence rank", "Only the strongest model scores may enter"),
+    ("f_er", "Expected-move agrees", "Direction must match the model's expected price move"),
+    ("f_regime", "Volatility regime", "Skip when market is too quiet or too wild"),
+    ("f_cost", "Target vs costs", "Take-profit must be large enough vs fees"),
+    ("f_ev", "Win-chance / EV", "Calibrated P(win) must beat break-even + margin"),
+    ("f_soft", "Soft entry (paper)", "If hard filters fail, still allow a mild calibrated side"),
+    ("f_stale", "Stale-signal check", "Reject if the signal candle is too old at open time"),
+    ("f_liq", "Liquidation distance", "Reject if liq is too close to the stop"),
+]
+
+
+def paper_profile(key, sens, filters=None):
     """Risk profile with the chosen filter sensitivity applied (NORMAL = the original v21 behaviour)."""
     lv = SENS_LEVELS.get(sens) or SENS_LEVELS["normal"]
     p = dict(PROFILES[key])
@@ -32,6 +46,9 @@ def paper_profile(key, sens):
     p["top"] = min(0.60, p["top"] * lv["top_x"])
     for k in ("ev_margin", "tp_cost_x", "reg_lo", "reg_hi"):
         p[k] = lv[k]
+    # per-filter on/off from SETTINGS (missing = on)
+    for k in FILTER_KEYS:
+        p[k] = True if filters is None else bool((filters or {}).get(k, True))
     return p
 
 
@@ -52,7 +69,10 @@ PAPER_DEFAULTS = dict(
     size_mode="risk", margin_pct=10.0, min_notional=5.0,
     tf="auto", risk="high", notify=False, sens="turbo", min_ev=-0.08,
     auto_tfs=["5m", "15m", "30m", "1h"],      # timeframes the AUTO mode may choose from
-    be_at=1.0, trail_r=1.0, max_hold_x=3.0)   # breakeven trigger (R), trailing distance (R), max hold x horizon
+    be_at=1.0, trail_r=1.0, max_hold_x=3.0,   # breakeven trigger (R), trailing distance (R), max hold x horizon
+    # entry filters (True = ON = stricter). Toggle in SETTINGS.
+    f_top=True, f_er=True, f_regime=True, f_cost=True, f_ev=True,
+    f_soft=True, f_stale=True, f_liq=True)
 
 PAPER_LIMITS = {
     "leverage": (1, 125), "start_balance": (10, 1e7), "taker_fee": (0, 0.5), "maker_fee": (-0.05, 0.5),
@@ -449,7 +469,7 @@ class PaperAccount:
             # Kivy used 0.5*horizon when late_ok else max(2min, 0.25*tf). We keep a wider window so
             # slow hosts still enter; late_ok (SCAN NOW / TRADE LAST) uses the full horizon.
             max_late = mode["hz"] * tfm if late_ok else max(180000, int(0.6 * mode["hz"] * tfm))
-            if now - int(r["t"]) > max_late:
+            if cfg.get("f_stale", True) and now - int(r["t"]) > max_late:
                 return None, "signal is stale (entry would come too late)"
             sig_px = float(r["price"])
             # Kivy: no "price already moved against / half TP" gate — that was blocking most entries on web
@@ -466,7 +486,7 @@ class PaperAccount:
             if 1.0 / lev - mmr <= 0:
                 return None, "maintenance margin is too high for this leverage"
             liq = paper_liq_price(entry, side, lev, mmr)
-            if abs(entry - liq) < 1.10 * sl_dist:
+            if cfg.get("f_liq", True) and abs(entry - liq) < 1.10 * sl_dist:
                 return None, (f"leverage {lev:g}x too high: liquidation {fmt_price(liq)} is too close to "
                               f"stop {fmt_price(sl)}")
             eq = self.equity()

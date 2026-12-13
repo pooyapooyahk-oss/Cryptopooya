@@ -139,7 +139,9 @@ class PaperRunner:
                 except Exception:
                     pass
             # lite=True = same fast path as Kivy/Pydroid (numpy stumps, not sklearn HGB)
-            return predict_now(raw, paper_profile(key, self.paper.cfg.get("sens", "normal")), MODES[tf], s,
+            cfg = self.paper.cfg
+            filt = {k: cfg.get(k, True) for k in FILTER_KEYS}
+            return predict_now(raw, paper_profile(key, cfg.get("sens", "normal"), filt), MODES[tf], s,
                                self._peers(tf), dict(self.fund), cache=self._mcache,
                                reuse=REUSE.get(tf, 8), max_rows=POOL_PAPER_ROWS, share_tf=True, lite=True)
         except Exception as e:
@@ -420,9 +422,14 @@ class PaperRunner:
                         bad.append(k)
                 elif k == "notify":
                     new[k] = bool(v)
+                elif k in FILTER_KEYS:
+                    new[k] = bool(v)
                 elif k == "auto_tfs" and isinstance(v, list):
                     new[k] = [t for t in v if t in MODES]
             acc.set_cfg(new)
+            if any(k in FILTER_KEYS for k in new):
+                acc.scanned = {}   # rescan with new filter gates
+                self._mcache.clear()
             self.last_msg = "Paper settings saved." + (f" (ignored invalid: {', '.join(bad)} - turn off browser translation)" if bad else "")
         elif name == "preset":
             pr = PAPER_PRESETS.get(str(body.get("name")))
@@ -484,5 +491,6 @@ class PaperRunner:
         out.update(state=self.paper_state, msg=self.last_msg, uptime=int(time.time() - self.started),
                    next_scan=self._paper_next_scan() if acc.auto else "",
                    fields=[list(f) for f in PAPER_FIELDS], limits={k: list(v) for k, v in PAPER_LIMITS.items()},
-                   sens=[[k, SENS_LEVELS[k]["label"]] for k in SENS_ORDER], tfs=list(MODES))
+                   sens=[[k, SENS_LEVELS[k]["label"]] for k in SENS_ORDER], tfs=list(MODES),
+                   filters=[[k, title, hint] for k, title, hint in FILTER_DEFS])
         return out

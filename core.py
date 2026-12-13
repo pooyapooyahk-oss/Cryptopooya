@@ -1083,18 +1083,33 @@ def walk_forward(df, peers, mode, p):
 
 
 def make_side(pu, pdn, er, tu, td, cu, cd, atr_pct, regime_ok, p):
-    """+1 long, -1 short, 0 no trade. A trade needs: top-confidence rank, agreeing expected move,
-    a normal volatility regime, a target bigger than 1.5x costs and a positive expected value
-    (calibrated win chance above the break-even chance incl. costs)."""
+    """+1 long, -1 short, 0 no trade.
+    Each gate can be disabled from SETTINGS via p['f_*'] (default True = filter ON)."""
     atr_pct = np.asarray(atr_pct, dtype=float)
     tp_pct = p["tp"] * atr_pct * 100
     cost_atr = COST / (atr_pct * 100 + 1e-12)
     pbe = (p["sl"] + cost_atr) / (p["tp"] + p["sl"]) + p.get("ev_margin", EV_MARGIN)
-    base_ok = (np.asarray(regime_ok) > 0.5) & (tp_pct >= COST * p.get("tp_cost_x", 1.5))
-    side = np.zeros(len(pu), dtype=int)
+    n = len(pu)
+    base_ok = np.ones(n, dtype=bool)
+    if p.get("f_regime", True):
+        base_ok &= np.asarray(regime_ok) > 0.5
+    if p.get("f_cost", True):
+        base_ok &= tp_pct >= COST * p.get("tp_cost_x", 1.5)
+    long_ok = base_ok & (np.asarray(pu) > np.asarray(pdn))
+    short_ok = base_ok & (np.asarray(pdn) > np.asarray(pu))
+    if p.get("f_top", True):
+        long_ok = long_ok & (np.asarray(pu) >= np.asarray(tu))
+        short_ok = short_ok & (np.asarray(pdn) >= np.asarray(td))
+    if p.get("f_er", True):
+        long_ok = long_ok & (np.asarray(er) > 0)
+        short_ok = short_ok & (np.asarray(er) < 0)
+    if p.get("f_ev", True):
+        long_ok = long_ok & (np.asarray(cu) >= pbe)
+        short_ok = short_ok & (np.asarray(cd) >= pbe)
+    side = np.zeros(n, dtype=int)
     with np.errstate(invalid="ignore"):
-        side[(pu >= tu) & (pu > pdn) & (er > 0) & (cu >= pbe) & base_ok] = 1
-        side[(pdn >= td) & (pdn > pu) & (er < 0) & (cd >= pbe) & base_ok] = -1
+        side[long_ok] = 1
+        side[short_ok] = -1
     return side
 
 
@@ -1284,7 +1299,7 @@ def predict_now(raw, p, mode, sym=None, peers=None, fund=None, cache=None, reuse
     # Paper live (lite=True): if the strict ensemble filters yield NO TRADE, still allow a soft entry
     # when the calibrated side is at least a coin-flip and the expected-move is not strongly opposing.
     # This matches the "trades more often" feel of the Kivy paper tab on phone.
-    if side == 0 and lite:
+    if side == 0 and lite and p.get("f_soft", True):
         d = 1 if cu >= cd else -1
         cc = cu if d == 1 else cd
         er_ok = (d == 1 and er_ >= -0.001) or (d == -1 and er_ <= 0.001)

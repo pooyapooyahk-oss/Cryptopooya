@@ -33,6 +33,12 @@ nav button.on{background:color-mix(in srgb,var(--green) 30%,var(--panel));color:
 .dtl{margin:6px 0 2px 6px;padding:6px 8px;background:#0f121a;border-radius:8px;font-size:11.5px;cursor:default}
 .pbar{position:relative;height:10px;border-radius:6px;background:linear-gradient(90deg,#ed4d5966,#2a3142 50%,#26bf8066);margin:12px 0 4px}.pbar .en{position:absolute;top:-3px;width:2px;height:16px;background:#fff}.pbar b{position:absolute;top:-4px;width:16px;height:16px;margin-left:-8px;border-radius:50%;border:2px solid #fff;transition:left .6s}
 .pulse{animation:bl 1.2s infinite}
+details.setsec{background:var(--panel);border-radius:14px;padding:10px 12px;margin:8px 0;border-top:3px solid var(--c,var(--muted))}
+details.setsec>summary{cursor:pointer;font-weight:700;font-size:13.5px;color:var(--text);list-style:none;padding:4px 0}
+details.setsec>summary::-webkit-details-marker{display:none}
+details.setsec[open]>summary{margin-bottom:8px;color:var(--blue)}
+.ftog{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;padding:9px 0;border-bottom:1px solid #ffffff12}
+.ftog:last-child{border-bottom:0}.ftog .s{margin:2px 0 0}
 </style></head><body>
 <h1>POOYA CRYPTO LAB</h1>
 <div id="pg-candle" hidden>
@@ -51,22 +57,46 @@ nav button.on{background:color-mix(in srgb,var(--green) 30%,var(--panel));color:
 <div class="row"><button class="act" id="hEv" style="--c:var(--blue)">EVALUATE</button><button class="act" id="hLast" style="--c:var(--green)">SEND LAST</button><button class="act" id="hSum" style="--c:var(--amber)">SEND SUMMARY</button><button class="act" id="hClr">CLEAR</button></div></div>
 
 <div id="pg-set" hidden>
-<h2>Trading bot (simulation)</h2>
-<div class="m">TRADING STYLE (how often it may trade; position size is unchanged)</div><div class="pr" id="pPresets"></div><div class="s" id="pPrDesc"></div>
-<div class="card" id="pcfg" style="margin-top:8px"><span class="m">Loading...</span></div>
+<div class="s" style="margin:0 0 6px">Settings are grouped. Tap a section title to open it. Changes for the trading bot need <b>SAVE BOT SETTINGS</b>.</div>
+
+<details class="setsec" style="--c:var(--green)" open>
+<summary>1 · Trading style (how often it may trade)</summary>
+<div class="pr" id="pPresets"></div><div class="s" id="pPrDesc"></div>
+</details>
+
+<details class="setsec" style="--c:var(--blue)" open>
+<summary>2 · Timeframe, risk &amp; bot numbers</summary>
+<div id="pcfg"><span class="m">Loading...</span></div>
 <div class="status" id="pcfgSt">&nbsp;</div>
+</details>
+
+<details class="setsec" style="--c:var(--amber)" open>
+<summary>3 · Entry filters (on / off)</summary>
+<div class="s" style="margin:0 0 6px">ON = filter is active (harder to enter). OFF = that rule is ignored. Soft entry only applies on the paper scanner.</div>
+<div id="pFilters"></div>
+<button class="act" id="cSaveFilters" style="width:100%;margin-top:8px;--c:var(--green)">SAVE FILTERS</button>
+</details>
+
+<details class="setsec" style="--c:var(--red)">
+<summary>4 · Account · reset / backup</summary>
 <div class="row"><button class="act" data-a="reset" data-twice="1" style="--c:var(--red)">RESET ACCOUNT</button><a class="act" href="/api/paper/export" style="text-align:center;text-decoration:none">BACKUP</a><label class="act" style="text-align:center">RESTORE<input type="file" id="pimp" accept=".json" hidden></label></div>
-<h2>Data source (candles and prices)</h2>
-<div class="card m" style="line-height:1.5">Where the bot gets its candles and live prices. Candles of different sources are never mixed (each source has its own saved history). After a change the bot downloads the new source's history once. Save first, then press TEST.</div>
+</details>
+
+<details class="setsec" style="--c:var(--blue)">
+<summary>5 · Data source (candles &amp; prices)</summary>
+<div class="s" style="margin:0 0 6px">Candles of different sources are never mixed. After a change the bot downloads that source once. Save first, then TEST.</div>
 <div class="m">Candles + model data</div><select class="in" id="srcSel"></select><div class="s" id="srcNote" style="margin:0 0 4px"></div>
 <div class="m">Live price of open positions</div><select class="in" id="srcPx"></select>
-<div class="m">Custom URL (only for CUSTOM / when Tabdeal needs another address)</div><input class="in" id="srcCustom" placeholder="https://api1.tabdeal.org/r/api/v1" autocomplete="off">
+<div class="m">Custom URL (CUSTOM / Tabdeal)</div><input class="in" id="srcCustom" placeholder="https://api1.tabdeal.org/r/api/v1" autocomplete="off">
 <div class="m">CoinMarketCap API key (price only)</div><input class="in" id="srcCmc" type="password" autocomplete="off">
 <button class="pill" id="srcFb" style="width:100%;margin:4px 0;--c:var(--green)">IF A SOURCE FAILS, SWITCH TO THE NEXT ONE AUTOMATICALLY</button>
 <div class="row"><button class="act" id="srcSave" style="--c:var(--blue)">SAVE SOURCE</button><button class="act" id="srcTest" style="--c:var(--green)">TEST</button></div>
 <div class="status" id="srcSt">&nbsp;</div>
-<h2>Send predictions to a Telegram bot</h2>
-<div class="card m" style="line-height:1.5">1) In Telegram message @BotFather, send /newbot and copy the token.<br>2) Send any message (like /start) to your new bot.<br>3) Paste the token below, press FIND ID, then SAVE and SEND TEST.<br>Best practice on Render: set the environment variables TELEGRAM_TOKEN and TELEGRAM_CHAT_ID instead of typing the token here.</div>
+</details>
+
+<details class="setsec" style="--c:var(--green)">
+<summary>6 · Telegram alerts</summary>
+<div class="s" style="margin:0 0 6px">1) @BotFather → /newbot → token<br>2) Message your bot /start<br>3) Paste token, FIND ID, SAVE, SEND TEST. On Render prefer env vars TELEGRAM_TOKEN / TELEGRAM_CHAT_ID.</div>
 <input class="in" id="tTok" type="password" placeholder="Bot token (leave empty to keep the saved one)" autocomplete="off">
 <div class="row"><input class="in" id="tChat" placeholder="Chat ID" inputmode="numeric" style="margin:0"><button class="act" id="tFind" style="flex:.4">FIND ID</button></div>
 <button class="pill" id="tAuto" style="width:100%;margin:4px 0;--c:var(--green)">AUTO-SEND WHEN SIGNAL CHANGES</button>
@@ -74,7 +104,8 @@ nav button.on{background:color-mix(in srgb,var(--green) 30%,var(--panel));color:
 <button class="pill" id="tNews" style="width:100%;margin:4px 0;--c:var(--amber)">SEND STRONG NEWS ALERTS</button>
 <div class="row"><button class="act" id="tSave" style="--c:var(--blue)">SAVE</button><button class="act" id="tTest">SEND TEST</button></div>
 <div class="status" id="tst">&nbsp;</div>
-<div class="s">Trading-bot settings (leverage, fees, timeframes, risk, sensitivity, Telegram open/close alerts) are in the Trading bot section at the top of this page. The token is stored on the server and is never sent back to this page. Set APP_PASSWORD on Render so only you can open this app. If a token leaks, revoke it in @BotFather.</div></div>
+</details>
+</div>
 
 <div id="pg-news" hidden>
 <div class="status" id="nst">Loading...</div>
@@ -200,12 +231,40 @@ function pRender(){const s=PS,m=s.summary,A=s.auto,cfg=s.cfg||{};
   if($('pLog'))$('pLog').innerHTML=(s.log&&s.log.length)?s.log.map(x=>`<div class="m">${esc(typeof x==='string'?x:(x.x||JSON.stringify(x)))}</div>`).join(''):'<span class="m">No log lines yet.</span>';
   drawTradeChart(s);renderCalcBrain(s);
   presetRow($('pPresets'),$('pPrDesc'));sset('pcfgSt',s.msg||'Changes apply from the next scan.',s.state!='idle'?'busy':'');
+  // always refresh filter toggle labels from live cfg
+  if($('pFilters')&&s.filters){
+    $('pFilters').innerHTML=s.filters.map(([k,title,hint])=>{
+      const on=s.cfg[k]!==false;
+      return `<div class="ftog"><div><b>${esc(title)}</b><div class="s">${esc(hint)}</div></div>
+        <button type="button" class="pill${on?' on':''}" data-fk="${k}" style="--c:var(--green);min-width:64px">${on?'ON':'OFF'}</button></div>`;
+    }).join('');
+    $('pFilters').querySelectorAll('[data-fk]').forEach(b=>b.onclick=()=>{b.classList.toggle('on');b.textContent=b.classList.contains('on')?'ON':'OFF'});
+  }
+  if($('cSaveFilters'))$('cSaveFilters').onclick=()=>{
+    const cfg={};(s.filters||[]).forEach(([k])=>{const b=document.querySelector(`[data-fk="${k}"]`);if(b)cfg[k]=b.classList.contains('on')});
+    pAct('cfg',{cfg});
+  };
   if(!cfgBuilt){cfgBuilt=true;const sel=(id,opts,v)=>`<select id="${id}" style="width:100%;padding:9px;border-radius:10px;background:#0f121a;color:var(--text);border:0;margin:3px 0">${opts.map(o=>`<option value="${o}" ${o==v?'selected':''}>${o}</option>`).join('')}</select>`;
-    $('pcfg').innerHTML=`<div class="m">Timeframe</div>${sel('c_tf',['auto',...s.tfs],s.cfg.tf)}<div class="m">Auto timeframes (used when Timeframe = auto)</div><div class="row scroll" id="c_tfs">${s.tfs.map(t=>`<button class="pill${(s.cfg.auto_tfs||[]).includes(t)?' on':''}" data-t="${t}">${t}</button>`).join('')}</div><div class="m">Risk (position size per trade)</div>${sel('c_risk',['low','mid','high'],s.cfg.risk)}<div class="m">Filter sensitivity (more sensitive = more trades)</div>${sel('c_sens',s.sens.map(x=>x[0]),s.cfg.sens)}<div class="m">Position sizing</div>${sel('c_size',['risk','margin'],s.cfg.size_mode)}<button class="pill${s.cfg.notify?' on':''}" id="c_notify" style="width:100%;margin:6px 0">TELEGRAM ALERTS ON PAPER OPEN / CLOSE</button>`+s.fields.map(([k,l])=>`<div class="m">${l}</div><input id="c_${k}" type="number" step="any" value="${s.cfg[k]}" style="width:100%;padding:9px;border-radius:10px;background:#0f121a;color:var(--text);border:0;margin:3px 0">`).join('')+`<button class="act" id="cSave" style="width:100%;margin-top:8px;--c:var(--green)">SAVE SETTINGS</button>`;
-    document.querySelectorAll('#c_tfs .pill').forEach(b=>b.onclick=()=>b.classList.toggle('on'));$('c_notify').onclick=()=>$('c_notify').classList.toggle('on');
+    const inp=(k,l)=>`<div class="m">${l}</div><input id="c_${k}" type="number" step="any" value="${s.cfg[k]}" style="width:100%;padding:9px;border-radius:10px;background:#0f121a;color:var(--text);border:0;margin:3px 0">`;
+    const by=Object.fromEntries(s.fields);
+    const grp=(title,keys)=>`<div class="m" style="margin-top:10px;color:var(--blue);font-weight:700">${title}</div>`+keys.filter(k=>by[k]).map(k=>inp(k,by[k])).join('');
+    $('pcfg').innerHTML=`
+      <div class="m">Timeframe</div>${sel('c_tf',['auto',...s.tfs],s.cfg.tf)}
+      <div class="m">Auto timeframes (when Timeframe = auto)</div><div class="row scroll" id="c_tfs">${s.tfs.map(t=>`<button class="pill${(s.cfg.auto_tfs||[]).includes(t)?' on':''}" data-t="${t}">${t}</button>`).join('')}</div>
+      <div class="m">Risk (position size per trade)</div>${sel('c_risk',['low','mid','high'],s.cfg.risk)}
+      <div class="m">Filter sensitivity (stricter = fewer trades)</div>${sel('c_sens',s.sens.map(x=>x[0]),s.cfg.sens)}
+      <div class="m">Position sizing mode</div>${sel('c_size',['risk','margin'],s.cfg.size_mode)}
+      <button class="pill${s.cfg.notify?' on':''}" id="c_notify" style="width:100%;margin:6px 0">TELEGRAM ALERTS ON PAPER OPEN / CLOSE</button>
+      ${grp('Size & limits',['leverage','max_open','max_trades_day','margin_pct','min_ev','start_balance'])}
+      ${grp('Fees & slippage',['taker_fee','maker_fee','slip_bps','stop_slip_mult','mmr','funding_default'])}
+      ${grp('Safety stops',['daily_loss','max_dd'])}
+      ${grp('Trade management',['be_at','trail_r','max_hold_x'])}
+      <button class="act" id="cSave" style="width:100%;margin-top:10px;--c:var(--green)">SAVE BOT SETTINGS</button>`;
+    document.querySelectorAll('#c_tfs .pill').forEach(b=>b.onclick=()=>b.classList.toggle('on'));
+    $('c_notify').onclick=()=>$('c_notify').classList.toggle('on');
     $('cSave').onclick=()=>{const cfg={tf:$('c_tf').value,risk:$('c_risk').value,sens:$('c_sens').value,size_mode:$('c_size').value,notify:$('c_notify').classList.contains('on'),auto_tfs:[...document.querySelectorAll('#c_tfs .pill.on')].map(b=>b.dataset.t)};
       if(!cfg.auto_tfs.length){pMsg('Pick at least one auto timeframe','err');return}
-      s.fields.forEach(([k])=>{const v=parseFloat($('c_'+k).value);if(!isNaN(v))cfg[k]=v});pAct('cfg',{cfg})}}}
+      s.fields.forEach(([k])=>{const el=$('c_'+k);if(!el)return;const v=parseFloat(el.value);if(!isNaN(v))cfg[k]=v});pAct('cfg',{cfg})}}}
 const PRDESC={careful:'CAREFUL: strict filters, slow timeframes (15m-4h), few trades.',balanced:'BALANCED: normal filters, 15m-4h.',active:'ACTIVE: relaxed filters, 5m-1h, up to 5 positions: clearly more trades.',turbo:'TURBO: loosest filters, 5m-1h, also takes slightly negative-EV signals: many trades, lower quality. Judge it by PROFIT FACTOR after 30+ trades.'};
 const PRSENS={careful:'strict',balanced:'normal',active:'relaxed',turbo:'turbo'};
 function presetRow(box,desc){if(!PS||!PS.presets)return;const cur=Object.keys(PS.presets).find(k=>PRSENS[k]==PS.cfg.sens);
