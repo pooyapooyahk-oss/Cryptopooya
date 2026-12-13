@@ -138,9 +138,10 @@ class PaperRunner:
                         self.fund[s] = fd
                 except Exception:
                     pass
+            # lite=True = same fast path as Kivy/Pydroid (numpy stumps, not sklearn HGB)
             return predict_now(raw, paper_profile(key, self.paper.cfg.get("sens", "normal")), MODES[tf], s,
                                self._peers(tf), dict(self.fund), cache=self._mcache,
-                               reuse=REUSE.get(tf, 8), max_rows=POOL_PAPER_ROWS, share_tf=True)
+                               reuse=REUSE.get(tf, 8), max_rows=POOL_PAPER_ROWS, share_tf=True, lite=True)
         except Exception as e:
             return {"err": f"{type(e).__name__}: {e}"}
 

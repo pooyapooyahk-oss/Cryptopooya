@@ -443,21 +443,17 @@ class PaperAccount:
             cfg, tfm = self.cfg, TF_MS[mode["tf"]]
             now = int(time.time() * 1000)
             exit_ms = int(r["t"]) + mode["hz"] * tfm
-            # allow entry until 60s before horizon end (was 120s) — less "horizon already over"
-            if now >= exit_ms - 60000:
+            # Match Kivy v22 paper: allow until 2 min before horizon end
+            if now >= exit_ms - 120000:
                 return None, "signal horizon is already over"
-            # more forgiving late window: 75% of horizon (min 5 min); late_ok uses full horizon
-            max_late = mode["hz"] * tfm if late_ok else max(300000, int(0.75 * mode["hz"] * tfm))
+            # Kivy used 0.5*horizon when late_ok else max(2min, 0.25*tf). We keep a wider window so
+            # slow hosts still enter; late_ok (SCAN NOW / TRADE LAST) uses the full horizon.
+            max_late = mode["hz"] * tfm if late_ok else max(180000, int(0.6 * mode["hz"] * tfm))
             if now - int(r["t"]) > max_late:
                 return None, "signal is stale (entry would come too late)"
             sig_px = float(r["price"])
-            ref = float(ref_price) if ref_price and abs(float(ref_price) / sig_px - 1) < 0.04 else sig_px
-            sl_d0, tp_d0 = abs(sig_px - float(r["sl"])), abs(float(r["tp"]) - sig_px)
-            # allow up to ~70% of SL adverse / ~70% of TP already run (was 50%) so slow scans still enter
-            if side * (ref - sig_px) < -0.70 * sl_d0:
-                return None, "price already moved against the signal"
-            if side * (ref - sig_px) > 0.70 * tp_d0:
-                return None, "price already moved half-way to the target (too late)"
+            # Kivy: no "price already moved against / half TP" gate — that was blocking most entries on web
+            ref = float(ref_price) if ref_price and abs(float(ref_price) / sig_px - 1) < 0.03 else sig_px
             slip = cfg["slip_bps"] / 1e4
             sslip = slip * cfg["stop_slip_mult"]
             taker = cfg["taker_fee"] / 100.0

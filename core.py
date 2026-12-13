@@ -874,13 +874,13 @@ def predict_stumps(m, X):
     return 1 / (1 + np.exp(-np.clip(F, -30, 30))) if m["kind"] == "clf" else F
 
 
-def fit_gbm(X, y, kind):
+def fit_gbm(X, y, kind, lite=False):
     scale = 1.0
     if kind == "reg":
         scale = float(y.std()) + 1e-12
         y = y / scale
-    if GBM_BACKEND == "sklearn":
-        # fewer trees on small/shared hosts; quality drop is small vs 3–6× speed gain
+    # lite = phone-style numpy stumps (fast). Paper live scans must use this on weak hosts.
+    if (not lite) and GBM_BACKEND == "sklearn":
         n_iter = 40 if len(X) <= 8000 else 60
         if kind == "clf":
             mdl = HistGradientBoostingClassifier(max_depth=3, max_iter=n_iter, learning_rate=0.06,
@@ -901,11 +901,12 @@ def predict_gbm(g, X):
     return out if g[2] == "clf" else out * g[3]
 
 
-def fit_models(tr):
+def fit_models(tr, lite=False):
     X = tr[FEATS].values.astype(float)
     yu, yd, r = (tr[k].values.astype(float) for k in ("y_up", "y_dn", "fwd"))
     return {"lu": fit_logreg(X, yu), "ld": fit_logreg(X, yd), "lr": fit_ridge(X, r),
-            "gu": fit_gbm(X, yu, "clf"), "gd": fit_gbm(X, yd, "clf"), "gr": fit_gbm(X, r, "reg")}
+            "gu": fit_gbm(X, yu, "clf", lite=lite), "gd": fit_gbm(X, yd, "clf", lite=lite),
+            "gr": fit_gbm(X, r, "reg", lite=lite)}
 
 
 def predict_models(m, X):
@@ -1030,9 +1031,10 @@ def pooled_train(own, peers, last_idx, max_rows=POOL_MAX_ROWS):
     return tr.sort_values("t", kind="stable").tail(max_rows)
 
 
-def fit_predictor(tr, hz, tfm, p):
+def fit_predictor(tr, hz, tfm, p, lite=False):
     """Fit on the first 80% (by time), calibrate probabilities (Platt) and set signal thresholds on the
-    last 20%, separated by an embargo gap. Used by BOTH the backtest and the live prediction."""
+    last 20%, separated by an embargo gap. Used by BOTH the backtest and the live prediction.
+    lite=True uses phone-style numpy GBM stumps (much faster on weak CPUs)."""
     if len(tr) < 400 or tr["y_up"].nunique() < 2 or tr["y_dn"].nunique() < 2:
         return None
     ts = tr["t"].values
@@ -1041,7 +1043,7 @@ def fit_predictor(tr, hz, tfm, p):
     fit, cal = tr[tr["t"] <= t_split - gap], tr[tr["t"] > t_split]
     if len(fit) < 300 or len(cal) < 100 or fit["y_up"].nunique() < 2 or fit["y_dn"].nunique() < 2:
         return None
-    m = fit_models(fit)
+    m = fit_models(fit, lite=lite)
     ru, rd, _ = predict_models(m, cal[FEATS].values.astype(float))
     pl_u, pl_d = fit_platt(ru, cal["y_up"].values), fit_platt(rd, cal["y_dn"].values)
     own_c = cal[cal["own"] == 1]
@@ -1235,10 +1237,11 @@ def _filter_report(side, ru, rd, er_, cu, cd, mp, p, atr_pct, tp_pct, rank, lo, 
     return {"side": d, "items": out, "atr": atr_pct * 100, "cost_atr": COST / (atr_pct * 100 + 1e-12)}
 
 
-def predict_now(raw, p, mode, sym=None, peers=None, fund=None, cache=None, reuse=0, max_rows=None, share_tf=False):
+def predict_now(raw, p, mode, sym=None, peers=None, fund=None, cache=None, reuse=0, max_rows=None, share_tf=False, lite=False):
     """Train on all closed history (same routine as the backtest) and predict from the latest closed candle.
     max_rows: limit pooled training size (paper uses a smaller pool on weak hosts).
-    share_tf: cache key ignores symbol so one train serves every coin on that timeframe (big speed-up)."""
+    share_tf: cache key ignores symbol so one train serves every coin on that timeframe (big speed-up).
+    lite: phone-style GBM (numpy stumps) — required for usable paper latency on Render free."""
     hz, tfm = mode["hz"], TF_MS[mode["tf"]]
     own, pf, info = build_frames(raw, mode, p, sym, peers, fund)
     last_idx = len(own) - 2 - hz - EMBARGO
@@ -1250,12 +1253,12 @@ def predict_now(raw, p, mode, sym=None, peers=None, fund=None, cache=None, reuse
     if cache is not None and reuse > 0:           # re-use a recently trained model (the fit is ~90% of the time)
         prof = tuple(sorted((k, round(float(v), 6)) for k, v in p.items() if isinstance(v, (int, float))))
         # share_tf: one model per (tf, profile) for all coins — correct enough for paper live scans
-        ck = (mode["tf"], prof, rows) if share_tf else (sym, mode["tf"], prof, rows)
+        ck = (mode["tf"], prof, rows, bool(lite)) if share_tf else (sym, mode["tf"], prof, rows, bool(lite))
         hit = cache.get(ck)
         if hit and 0 <= (last_t - hit[0]) // tfm <= reuse:
             mp = hit[1]
     if mp is None:
-        mp = fit_predictor(pooled_train(own, pf, last_idx, max_rows=rows), hz, tfm, p)
+        mp = fit_predictor(pooled_train(own, pf, last_idx, max_rows=rows), hz, tfm, p, lite=lite)
         if mp is None:
             return {"err": "not enough data"}
         if ck is not None:
