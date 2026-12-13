@@ -94,19 +94,26 @@ nav button.on{background:color-mix(in srgb,var(--green) 30%,var(--panel));color:
 <div class="status" id="lst">Loading...</div>
 <div class="s" id="warm" style="margin:-2px 2px 6px"></div>
 <div class="g" id="ptiles"></div><div class="chips" id="pchips"></div>
-<div class="row"><button class="act" id="lAuto">AUTO</button><button class="act" id="lScan" data-a="scan" style="--c:var(--blue)">SCAN NOW</button></div>
-<div class="row"><button class="act" data-a="close_all" data-twice="1" style="--c:var(--red)">CLOSE ALL</button><button class="act" data-a="resume">RESUME</button></div>
+<div class="row"><button class="act" id="lAuto">AUTO TRADE</button><button class="act" id="lScan" data-a="scan" style="--c:var(--blue)">SCAN NOW</button><button class="act" id="lTradeLast" style="--c:var(--green)">TRADE LAST</button></div>
+<div class="row"><button class="act" data-a="close_all" data-twice="1" style="--c:var(--amber)">CLOSE ALL</button><button class="act" data-a="resume" style="--c:var(--blue)">RESUME</button><button class="act" data-a="reset" data-twice="1">RESET</button></div>
 <div class="card" id="lNow" style="--c:var(--blue)"><span class="m">Connecting to the bot...</span></div>
+<div class="s" id="pFeeHint" style="margin:4px 2px 8px"></div>
+<div class="m" style="margin-top:4px">TRADE CHART <span class="s">(white entry · red stop · green target · amber liq · blue mark)</span></div>
+<svg id="pChart" viewBox="0 0 320 120" style="width:100%;height:130px;background:var(--panel);border-radius:12px;margin-bottom:6px"></svg>
 <div class="m" style="margin-top:8px">OPEN POSITIONS (live prices)</div><div id="lPos"></div>
-<div class="m" style="margin-top:8px">LIVE FEED <span id="lPulse"></span> &nbsp;(tap a line for the details)</div><div class="card dl" id="lLive" style="max-height:460px;overflow:auto"><span class="m">Waiting for events...</span></div>
+<div class="row" style="margin-top:10px;gap:6px"><button class="pill on" id="tabCalc">CALCULATIONS</button><button class="pill on" id="tabBrain">BRAIN (thoughts)</button></div>
+<div class="card dl" id="pCalc" style="max-height:280px;overflow:auto;white-space:pre-wrap;font-size:11.5px;line-height:1.45"></div>
+<div class="card dl" id="pBrain" style="max-height:320px;overflow:auto;margin-top:6px"></div>
+<div class="m" style="margin-top:8px">LIVE FEED <span id="lPulse"></span> &nbsp;(tap a line for the details)</div><div class="card dl" id="lLive" style="max-height:360px;overflow:auto"><span class="m">Waiting for events...</span></div>
 <div class="m" style="margin-top:10px">CLOSED TRADES</div><div id="pclosed"></div>
-<div class="m" style="margin-top:10px">EQUITY CURVE</div><svg id="peq" viewBox="0 0 300 60" style="width:100%;height:70px;background:var(--panel);border-radius:12px"></svg>
-<details style="margin-top:12px"><summary class="m" style="cursor:pointer">More: what the bot is analysing right now</summary>
+<div class="m" style="margin-top:10px">EQUITY CURVE <span class="s">(balance after each closed trade)</span></div><svg id="peq" viewBox="0 0 300 60" style="width:100%;height:70px;background:var(--panel);border-radius:12px"></svg>
+<details style="margin-top:12px" open><summary class="m" style="cursor:pointer">Filters & candidates (same as PAPER diagnostics)</summary>
 <div class="m" style="margin-top:8px">WHAT IT IS ANALYSING <span id="lAge"></span> (tap a cell for details)</div>
 <div id="lGrid"></div><div class="card dl" id="lDetail" hidden></div>
 <div class="m" style="margin-top:8px">WHAT BLOCKS TRADES RIGHT NOW</div><div class="chips" id="lBlock"></div><div class="s" id="lTip"></div>
-<div class="m" style="margin-top:8px">CANDIDATES (passed the filters)</div><div id="lCands"></div></details>
-<div class="s">The bot looks at each coin 3 seconds after a candle closes, all coins at the same time. ▲ LONG / ▼ SHORT = the model wants a trade. Simulation only: no real orders are ever sent. Not financial advice.</div></div>
+<div class="m" style="margin-top:8px">CANDIDATES (passed the filters)</div><div id="lCands"></div>
+<div class="m" style="margin-top:8px">LOG</div><div class="card dl" id="pLog" style="font-size:11px"></div></details>
+<div class="s">Paper futures simulation (like the Kivy PAPER tab): after each candle close the bot ranks coin×timeframe by expected value and may open isolated-margin positions. No real orders. Not financial advice.</div></div>
 <nav><button id="nC">CANDLES</button><button id="nH">HISTORY</button><button id="nS">SETTINGS</button><button id="nN">NEWS</button><button class="on" id="nL">TRADE</button></nav>
 <script>
 const $=id=>document.getElementById(id),C={green:'#26bf80',red:'#ed4d59',blue:'#408cff',amber:'#f2b333',muted:'#94a3bc',text:'#e6eefa'};
@@ -118,6 +125,44 @@ async function api(path,body){const r=await fetch(path,body?{method:'POST',heade
 function pills(el,items,get,set,mk){el.innerHTML='';items.forEach(it=>{const b=document.createElement('button');b.className='pill'+(get()==it.k?' on':'');b.textContent=it.t;if(it.c)b.style.setProperty('--c',it.c);
   b.onclick=()=>{set(it.k);[...el.children].forEach(x=>x.classList.remove('on'));b.classList.add('on');mk&&mk()};el.appendChild(b)})}
 function tile(l,v,c=C.text){return `<div class="t"><span class="m">${l}</span><b style="color:${c}">${v}</b></div>`}
+// ---- PAPER-style trade chart (levels) + CALCULATIONS / BRAIN panels ----
+function drawTradeChart(s){
+  const el=$('pChart'); if(!el) return;
+  const pos=(s.positions&&s.positions[0])||null, cand=(s.cands&&s.cands[0])||null;
+  let levels=[];
+  if(pos){levels=[['LIQ',pos.liq,C.amber],['SL',pos.sl,C.red],['ENTRY',pos.entry,C.text],['MARK',pos.mark||pos.entry,C.blue],['TP',pos.tp,C.green]];}
+  else if(cand){levels=[['SL',cand.sl_px,C.red],['SIGNAL',cand.price,C.text],['TP',cand.tp_px,C.green]];}
+  if(!levels.length||levels.some(x=>x[1]==null||!(x[1]>0))){el.innerHTML=`<text x="12" y="60" fill="${C.muted}" font-size="11">No open position: best candidate levels appear here after a scan.</text>`;return;}
+  const ys=levels.map(x=>+x[1]).filter(v=>v>0), lo=Math.min(...ys)*0.998, hi=Math.max(...ys)*1.002, span=hi-lo||1;
+  const y=v=>108-(v-lo)/span*96;
+  let svg=`<text x="8" y="14" fill="${C.muted}" font-size="10">${pos?((pos.side===1?'LONG':'SHORT')+' '+pos.sym.split('/')[0]+' '+pos.tf):('CAND '+cand.sym.split('/')[0]+' '+cand.tf)}</text>`;
+  levels.forEach(([lab,v,c])=>{if(!(v>0))return; const yy=y(v); svg+=`<line x1="8" y1="${yy}" x2="250" y2="${yy}" stroke="${c}" stroke-width="${lab==='ENTRY'||lab==='MARK'?1.6:1}" stroke-dasharray="${lab==='LIQ'?'4 3':lab==='MARK'?'2 2':'0'}"/><text x="255" y="${yy+3}" fill="${c}" font-size="9">${lab} ${fp(v)}</text>`;});
+  el.innerHTML=svg;
+}
+function renderCalcBrain(s){
+  const cfg=s.cfg||{}, pos=s.positions||[], cands=s.cands||[], closed=s.closed||[];
+  // CALCULATIONS (mirrors Kivy _paper_calc_text)
+  let lines=['HOW A TRADE IS CHOSEN',
+    '1) model gives calibrated P(win) for LONG and SHORT on every coin × timeframe',
+    '2) EV = P×TP − (1−P)×SL − cost   (all in % of price)',
+    '3) score = EV / √(hold hours)  → best score is traded when EV > min_ev',
+    '4) qty = risk USDT / (SL dist + stop slip + fees) ; liq from leverage & mmr',
+    `5) after +${cfg.be_at}R stop → breakeven, trails ${cfg.trail_r}R behind best price`,''];
+  pos.forEach(p=>{
+    const c=p.calc||{}, coin=p.sym.split('/')[0];
+    lines.push(`OPEN ${coin} ${p.side===1?'LONG':'SHORT'} ${p.tf}`);
+    if(c.edge){const e=c.edge; lines.push(`  P(win) ${(e.pw*100).toFixed(1)}%  break-even ${(e.be_p*100).toFixed(1)}%  EV ${sgn(e.ev,3)}%  hold ${(+e.hold_h||0).toFixed(1)}h  score ${sgn(e.score,3)}`);}
+    if(c.risk_amt!=null){lines.push(`  risk ${(+c.risk_pct||0).toFixed(2)}% × equity ${pfm(c.eq)} = ${(+c.risk_amt).toFixed(2)} USDT`,`  qty ${p.qty}  notional ${pfm(p.notional)}  margin ${pfm(p.margin)}  liq ${fp(p.liq)}`);}
+    lines.push('');
+  });
+  if(cands.length){lines.push('LATEST CANDIDATES (best score first)');
+    cands.slice().sort((a,b)=>(b.score||0)-(a.score||0)).forEach(c=>{lines.push(`  ${c.sym.split('/')[0]} ${c.tf} ${c.side===1?'LONG':'SHORT'}: P ${(c.pw*100).toFixed(0)}% (be ${(c.be_p*100).toFixed(0)}%)  EV ${sgn(c.ev,2)}%  hold ${(+c.hold_h||0).toFixed(1)}h  score ${sgn(c.score,3)}`);});
+    lines.push('');}
+  if($('pCalc'))$('pCalc').textContent=lines.join('\n');
+  // BRAIN from thoughts (newest first) — same content as Kivy BRAIN panel
+  const th=(s.thoughts||[]).slice().reverse();
+  if($('pBrain'))$('pBrain').innerHTML=th.length?th.slice(0,40).map(t=>{const k=KC[t.k]||C.text;return `<div style="margin:3px 0"><span class="m">${t.t?clk(t.t):''}</span> <b style="color:${k}">${esc(t.k||'')}</b> ${esc(t.x||'')}</div>`;}).join(''):'<span class="m">BRAIN — why the bot did or did not trade appears here after scans.</span>';
+}
 (async()=>{for(;;){try{cfg=await api('/api/config');break}catch(e){await new Promise(r=>setTimeout(r,3000))}}})();
 
 // ================= TRADING BOT (account, settings) =================
@@ -138,12 +183,22 @@ document.querySelectorAll('[data-a]').forEach(b=>{const lab=b.textContent;b.oncl
   if(b.dataset.twice&&b.textContent!='TAP AGAIN'){b.textContent='TAP AGAIN';setTimeout(()=>{if(b.textContent=='TAP AGAIN')b.textContent=lab},3000);return}
   b.textContent=lab;pAct(b.dataset.a)}});
 $('pimp').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{await api('/api/paper/import',JSON.parse(await f.text()));pMsg('Backup restored','ok');pLoad()}catch(x){alert('Restore failed: '+x.message)}};
-function pRender(){const s=PS,m=s.summary,A=s.auto;
+function pRender(){const s=PS,m=s.summary,A=s.auto,cfg=s.cfg||{};
   const pf=m.pf=='inf'?'inf':m.pf==null?'—':m.pf.toFixed(2);
-  $('ptiles').innerHTML=tile('EQUITY',pfm(m.equity))+tile('RETURN',sgn(m.ret,1)+'%',m.ret>=0?C.green:C.red)+tile('WALLET',pfm(m.wallet))+tile('UNREALIZED',sgn(m.unreal),m.unreal>=0?C.green:C.red)+tile('TRADES',m.n)+tile('WIN RATE',m.win==null?'—':m.win.toFixed(0)+'%')+tile('PROFIT FACTOR',pf)+tile('MAX DD',m.dd.toFixed(1)+'%',C.red)+tile('FEES',pfm(m.fees));
-  $('pchips').innerHTML=(s.halt?`<span class="chip" style="--c:${C.red}">PAUSED: ${esc(s.halt.msg||s.halt)}</span>`:'')+`<span class="chip" style="--c:${C.blue}">${s.cfg.tf=='auto'?'AUTO timeframe':s.cfg.tf} | ${s.cfg.risk} risk | x${s.cfg.leverage}</span><span class="chip" style="--c:${C.muted}">today: ${s.day.trades||0} trades</span>`;
-  const e=s.eq;if(e.length>1){const lo=Math.min(...e),hi=Math.max(...e);$('peq').innerHTML=`<polyline points="${e.map((v,i)=>`${i/(e.length-1)*300},${56-(v-lo)/((hi-lo)||1)*52}`).join(' ')}" fill="none" stroke="${C.blue}" stroke-width="1.5"/>`}
-  $('pclosed').innerHTML=s.closed.length?s.closed.map(c=>`<div class="card" style="--c:${c.net>=0?C.green:C.red};padding:9px"><div class="top"><span>${word(c.side)} ${c.sym.split('/')[0]} x${c.lev} <span class="m">${c.reason}</span></span><b style="color:${c.net>=0?C.green:C.red}">${sgn(c.net)} (${sgn(c.roe,1)}%)</b></div><div class="m">${fp(c.entry)} → ${fp(c.exit)} | ${hm(c.t_close)} UTC</div></div>`).join(''):'<div class="card m">No closed trades yet.</div>';
+  // same 12 tiles as Kivy PAPER tab
+  $('ptiles').innerHTML=tile('EQUITY',pfm(m.equity))+tile('UNREALIZED',sgn(m.unreal),m.unreal>=0?C.green:C.red)+tile('RETURN',sgn(m.ret,1)+'%',m.ret>=0?C.green:C.red)
+    +tile('BALANCE',pfm(m.wallet))+tile('MARGIN USED',pfm(m.margin||0))+tile('AVAILABLE',pfm(m.avail!=null?m.avail:Math.max(0,(m.wallet||0)-(m.margin||0))))
+    +tile('TRADES',m.n)+tile('WIN RATE',m.win==null?'—':m.win.toFixed(0)+'%')+tile('PROFIT FACTOR',pf)
+    +tile('MAX DRAWDOWN','-'+(m.dd||0).toFixed(1)+'%',C.red)+tile('FEES PAID',pfm(m.fees))+tile('FUNDING PAID',sgn(m.funding||0),C.amber);
+  $('pchips').innerHTML=(s.halt?`<span class="chip" style="--c:${C.red}">PAUSED: ${esc(s.halt.msg||s.halt)}</span>`:'')
+    +`<span class="chip" style="--c:${C.blue}">${cfg.tf=='auto'?'AUTO-TF '+(cfg.auto_tfs||[]).join('/'):cfg.tf} | risk ${cfg.risk} | ${cfg.leverage}x isolated</span>`
+    +`<span class="chip" style="--c:${C.muted}">positions ${(s.positions||[]).length}/${cfg.max_open||'?'} · today ${s.day&&s.day.trades||0}</span>`;
+  const sizing=cfg.size_mode==='margin'?`margin ${cfg.margin_pct}% × ${cfg.leverage}x`:`risk of equity per trade (${cfg.risk})`;
+  if($('pFeeHint'))$('pFeeHint').textContent=`taker ${cfg.taker_fee}% · maker ${cfg.maker_fee}% · slip ${cfg.slip_bps} bps (stops ×${cfg.stop_slip_mult}) · mmr ${cfg.mmr}% · sizing: ${sizing} · funding every 8h · exits on real 1m candles (stop before target). Spot prices as futures proxy.`;
+  const e=s.eq;if(e&&e.length>1){const lo=Math.min(...e),hi=Math.max(...e);$('peq').innerHTML=`<polyline points="${e.map((v,i)=>`${i/(e.length-1)*300},${56-(v-lo)/((hi-lo)||1)*52}`).join(' ')}" fill="none" stroke="${C.blue}" stroke-width="1.5"/>`}
+  $('pclosed').innerHTML=s.closed.length?s.closed.map(c=>`<div class="card" style="--c:${c.net>=0?C.green:C.red};padding:9px"><div class="top"><span>${word(c.side)} ${c.sym.split('/')[0]} x${c.lev} <span class="m">${c.tf||''} · ${c.reason}</span></span><b style="color:${c.net>=0?C.green:C.red}">NET ${sgn(c.net)} (${sgn(c.roe,1)}% ROE)</b></div><div class="m">${fp(c.entry)} → ${fp(c.exit)} · gross ${sgn(c.gross||0)} · fees ${(c.fees||0).toFixed(2)} · funding ${sgn(c.funding||0,3)} · ${hm(c.t_open)} → ${hm(c.t_close)} UTC</div></div>`).join(''):'<div class="card m">None. Turn AUTO TRADE on, or press TRADE LAST after a PREDICT.</div>';
+  if($('pLog'))$('pLog').innerHTML=(s.log&&s.log.length)?s.log.map(x=>`<div class="m">${esc(typeof x==='string'?x:(x.x||JSON.stringify(x)))}</div>`).join(''):'<span class="m">No log lines yet.</span>';
+  drawTradeChart(s);renderCalcBrain(s);
   presetRow($('pPresets'),$('pPrDesc'));sset('pcfgSt',s.msg||'Changes apply from the next scan.',s.state!='idle'?'busy':'');
   if(!cfgBuilt){cfgBuilt=true;const sel=(id,opts,v)=>`<select id="${id}" style="width:100%;padding:9px;border-radius:10px;background:#0f121a;color:var(--text);border:0;margin:3px 0">${opts.map(o=>`<option value="${o}" ${o==v?'selected':''}>${o}</option>`).join('')}</select>`;
     $('pcfg').innerHTML=`<div class="m">Timeframe</div>${sel('c_tf',['auto',...s.tfs],s.cfg.tf)}<div class="m">Auto timeframes (used when Timeframe = auto)</div><div class="row scroll" id="c_tfs">${s.tfs.map(t=>`<button class="pill${(s.cfg.auto_tfs||[]).includes(t)?' on':''}" data-t="${t}">${t}</button>`).join('')}</div><div class="m">Risk (position size per trade)</div>${sel('c_risk',['low','mid','high'],s.cfg.risk)}<div class="m">Filter sensitivity (more sensitive = more trades)</div>${sel('c_sens',s.sens.map(x=>x[0]),s.cfg.sens)}<div class="m">Position sizing</div>${sel('c_size',['risk','margin'],s.cfg.size_mode)}<button class="pill${s.cfg.notify?' on':''}" id="c_notify" style="width:100%;margin:6px 0">TELEGRAM ALERTS ON PAPER OPEN / CLOSE</button>`+s.fields.map(([k,l])=>`<div class="m">${l}</div><input id="c_${k}" type="number" step="any" value="${s.cfg[k]}" style="width:100%;padding:9px;border-radius:10px;background:#0f121a;color:var(--text);border:0;margin:3px 0">`).join('')+`<button class="act" id="cSave" style="width:100%;margin-top:8px;--c:var(--green)">SAVE SETTINGS</button>`;
@@ -182,6 +237,11 @@ function lRender(){const s=PS,L=s.live,off=Date.now()-L.now,now=Date.now()-off;
   $('lTip').textContent=L.blockers.length?'Loosen it with a more active TRADING STYLE (ACTIVE or TURBO) or add faster timeframes (5m) in SETTINGS > Trading bot.':'';
   $('lCands').innerHTML=s.cands.length?s.cands.map(c=>`<div class="card" style="--c:${col(c.side)};padding:9px;font-size:12px"><b style="color:${col(c.side)}">${word(c.side)} ${c.sym.split('/')[0]} ${c.tf}</b> &nbsp;P(win) ${(c.pw*100).toFixed(0)}% vs break-even ${(c.be_p*100).toFixed(0)}% · EV ${sgn(c.ev,2)}% · hold ${c.hold_h.toFixed(1)}h <span class="m">${ageTxt(c.t)} ago</span></div>`).join(''):'<div class="card m">No candidate right now.</div>';}
 $('lAuto').onclick=()=>pAct('auto',{on:!PS.auto});
+if($('lTradeLast'))$('lTradeLast').onclick=async()=>{try{await pAct('trade_last',{});pMsg(PS.msg||'TRADE LAST done','ok')}catch(e){pMsg(e.message,'err')}};
+const showCalc=()=>{const on=$('tabCalc').classList.contains('on');$('pCalc').style.display=on?'':'none'};
+const showBrain=()=>{const on=$('tabBrain').classList.contains('on');$('pBrain').style.display=on?'':'none'};
+if($('tabCalc'))$('tabCalc').onclick=()=>{$('tabCalc').classList.toggle('on');showCalc()};
+if($('tabBrain'))$('tabBrain').onclick=()=>{$('tabBrain').classList.toggle('on');showBrain()};
 
 
 // ================= LIVE FEED (polled every second) =================
