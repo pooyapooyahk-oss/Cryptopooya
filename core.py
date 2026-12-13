@@ -36,6 +36,7 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 import pandas as pd
 import requests
+import sources
 
 
 BASE_URLS = ["https://data-api.binance.vision", "https://api.binance.com"]
@@ -112,19 +113,9 @@ RED   = (0.93, 0.30, 0.35, 1)
 BLUE  = (0.25, 0.55, 1.00, 1)
 AMBER = (0.95, 0.70, 0.20, 1)
 
-def _klines(symbol, tf, start_ms=None, limit=1000):
-    params = {"symbol": symbol.replace("/", ""), "interval": tf, "limit": limit}
-    if start_ms is not None:
-        params["startTime"] = start_ms
-    last_err = None
-    for base in BASE_URLS:
-        try:
-            r = requests.get(base + "/api/v3/klines", params=params, timeout=20)
-            r.raise_for_status()
-            return r.json()
-        except Exception as e:
-            last_err = e
-    raise last_err
+def _klines(symbol, tf, start_ms=None, limit=1000, display=False):
+    """Candles from the source chosen in SETTINGS (see sources.py). display=True = chart only: may use Binance as backup."""
+    return sources.klines(symbol, tf, start_ms, limit, fallback=display)
 
 
 def _to_rows(batch):
@@ -139,7 +130,9 @@ def _frame(rows):
 
 
 def cache_path(symbol, tf):
-    return os.path.join(CACHE_DIR, f"{symbol.replace('/', '_')}_{tf}.csv")
+    src = sources.CFG.get("source", "binance")          # series of different sources are never mixed in one file
+    pre = "" if src == "binance" else src + "_"
+    return os.path.join(CACHE_DIR, f"{pre}{symbol.replace('/', '_')}_{tf}.csv")
 
 
 def has_cache(symbol, tf):
@@ -150,7 +143,7 @@ def has_cache(symbol, tf):
 
 
 def fetch_recent(symbol, tf):
-    return _frame(_to_rows(_klines(symbol, tf, None, 200)))
+    return _frame(_to_rows(_klines(symbol, tf, None, 200, display=True)))
 
 
 def candle_end_ms(open_ms, timeframe):
@@ -171,8 +164,8 @@ def fetch_klines_custom(symbol, timeframe, limit=200):
         raise ValueError("Unsupported candle timeframe: " + str(timeframe))
     limit = max(1, min(int(limit), 1000))
     if timeframe != "3M":
-        return _frame(_to_rows(_klines(symbol, timeframe, None, limit)))
-    monthly = _frame(_to_rows(_klines(symbol, "1M", None, min(1000, limit * 3))))
+        return _frame(_to_rows(_klines(symbol, timeframe, None, limit, display=True)))
+    monthly = _frame(_to_rows(_klines(symbol, "1M", None, min(1000, limit * 3), display=True)))
     if monthly.empty:
         return monthly
     monthly["_period"] = pd.to_datetime(monthly["t"], unit="ms", utc=True).map(lambda d: (d.year * 12 + d.month - 1) // 3)
@@ -532,7 +525,6 @@ def _download(symbol, tf, since):
         since = batch[-1][0] + 1
         if len(batch) < 1000:
             break
-        time.sleep(0.3)
     return rows
 
 
@@ -599,6 +591,7 @@ def update_data(symbol, tf, raw):
 
 # ---------------- futures funding rate (optional; neutral zeros when unreachable) ----------------
 FAPI_URL = "https://fapi.binance.com"
+_FUND_FAIL = {}
 
 
 def fetch_funding(symbol, days=800):
@@ -610,10 +603,15 @@ def fetch_funding(symbol, days=800):
             return pd.read_csv(path)
     except Exception:
         pass
+    if time.time() - _FUND_FAIL.get(symbol, 0.0) < 1800:       # failed in the last 30 min: do not wait for it again
+        try:
+            return pd.read_csv(path) if os.path.exists(path) else None
+        except Exception:
+            return None
     try:
         rows, start = [], int(time.time() * 1000) - days * 86400000
         while True:
-            r = requests.get(FAPI_URL + "/fapi/v1/fundingRate", timeout=12,
+            r = requests.get(FAPI_URL + "/fapi/v1/fundingRate", timeout=(4, 8),
                              params={"symbol": symbol.replace("/", ""), "startTime": start, "limit": 1000})
             r.raise_for_status()
             b = r.json()
@@ -632,6 +630,7 @@ def fetch_funding(symbol, days=800):
             pass
         return df
     except Exception:
+        _FUND_FAIL[symbol] = time.time()
         try:
             if os.path.exists(path):
                 return pd.read_csv(path)

@@ -1,6 +1,7 @@
 """PAPER futures engine - copied unchanged from the app (no Kivy)."""
 import time, threading, math
 import numpy as np, pandas as pd, requests
+import sources
 from core import *
 from core import _klines, _to_rows, _frame
 # ======================================================================
@@ -285,15 +286,12 @@ def paper_fetch_bars(sym, start_ms):
 
 
 def paper_fetch_price(sym):
-    last = None
-    for base in BASE_URLS:
-        try:
-            r = requests.get(base + "/api/v3/ticker/price", params={"symbol": sym.replace("/", "")}, timeout=8)
-            r.raise_for_status()
-            return float(r.json()["price"])
-        except Exception as e:
-            last = e
-    raise last
+    return sources.price(sym)
+
+
+def paper_fetch_prices(syms):
+    """Last prices of several coins in as few requests as possible."""
+    return sources.prices(list(syms))
 
 
 def _new_totals():

@@ -11,11 +11,13 @@ REUSE = {"1m": 15, "5m": 12, "15m": 8, "30m": 6, "1h": 4}     # bars a trained m
 
 
 class PaperRunner:
-    def __init__(self, dget, dset, peers, fund, on_prediction, notify=None):
+    def __init__(self, dget, dset, peers, fund, on_prediction, notify=None, user_busy=None, refresh=None):
         self.paper = PaperAccount()
         self._dget, self._dset, self._peers, self.fund = dget, dset, peers, fund
         self.on_prediction = on_prediction
         self.notify = notify or (lambda text: None)
+        self._user_busy = user_busy or (lambda: False)      # True while the person runs PREDICT / BACKTEST: they go first
+        self._refresh = refresh                              # (sym, tf) -> download / update that series (locked, shared with the app)
         self._paper_busy = False
         self.paper_state = "idle"
         self.last_msg = ""
@@ -59,6 +61,9 @@ class PaperRunner:
 
     def _timed_predict(self, s, tf, key):
         coin = s.split("/")[0]
+        w0 = time.time()
+        while self._user_busy() and time.time() - w0 < 90:        # the person pressed PREDICT / BACKTEST: wait a moment
+            time.sleep(0.25)
         with self._elock:
             self._running.add(coin)
         t0 = time.time()
@@ -108,6 +113,9 @@ class PaperRunner:
     def _paper_refresh_data(self, tf):
         def one(t):
             try:
+                if self._refresh:
+                    self._refresh(t, tf)
+                    return
                 if self._dget((t, tf)) is None:
                     self._dset((t, tf), fetch_data(t, tf, TF_DAYS[tf]))
                 self._dset((t, tf), update_data(t, tf, self._dget((t, tf))))
@@ -300,16 +308,18 @@ class PaperRunner:
 
     def live_marks(self):
         with self.paper.lock:
-            syms = {p["sym"] for p in self.paper.positions}
-        for s in syms:
-            try:
-                px = paper_fetch_price(s)
-            except Exception:
-                continue
-            with self.paper.lock:
-                for p in self.paper.positions:
-                    if p["sym"] == s and px > 0:
-                        p["mark"] = px
+            syms = sorted({p["sym"] for p in self.paper.positions})
+        if not syms:
+            return
+        try:
+            px = paper_fetch_prices(syms)                  # one request for every open coin
+        except Exception:
+            return
+        with self.paper.lock:
+            for p in self.paper.positions:
+                v = px.get(p["sym"])
+                if v and v > 0:
+                    p["mark"] = v
 
     def _due(self):
         """True once per (timeframe, candle): a candle has just closed and has not been scanned yet."""
@@ -380,12 +390,10 @@ class PaperRunner:
         elif name == "scan":
             self.last_msg = "Paper: scanning all coins now..." if self.kick(True) else "Paper: a scan is already running."
         elif name == "close_all":
-            prices = {}
-            for p in list(acc.positions):
-                try:
-                    prices[p["sym"]] = paper_fetch_price(p["sym"])
-                except Exception:
-                    pass
+            try:
+                prices = paper_fetch_prices(sorted({p["sym"] for p in acc.positions})) if acc.positions else {}
+            except Exception:
+                prices = {}
             recs = acc.close_all(prices)
             acc.save()
             self.last_msg = f"Paper: closed {len(recs)} position(s) at market."

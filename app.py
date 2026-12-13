@@ -3,6 +3,8 @@ All maths lives in core.py (the original app's logic, unchanged). This file only
 and keeps the background workers (data, paper trading, Telegram, news, history evaluation) alive 24/7."""
 import os, math, time, uuid, json, threading, logging
 import numpy as np
+from concurrent.futures import ThreadPoolExecutor
+import sources
 from flask import Flask, jsonify, request, send_from_directory, Response
 import core
 import news as N
@@ -25,6 +27,14 @@ JOBS, JOBS_LOCK = {}, threading.Lock()
 HIST = load_json("history.json", [])
 HIST = HIST if isinstance(HIST, list) else []
 LAST = {}                                                  # last PREDICT result (for TRADE LAST)
+SRC_FILE = "source.json"
+sources.configure(load_json(SRC_FILE, {}))                 # candle / price source chosen in SETTINGS
+UCACHE = {}                                                # trained models re-used by manual PREDICT within one bar
+USER, USER_LOCK = {"n": 0}, threading.Lock()               # > 0 while the person runs PREDICT / BACKTEST / CONSENSUS
+WARM = {"state": "idle", "done": 0, "total": 0, "t0": 0.0, "secs": 0.0, "source": "", "errors": []}
+WARM_LOCK = threading.Lock()
+KEYLOCKS = {}
+_TL = threading.local()
 
 
 def record(sym, tf, mode, key, r):
@@ -84,30 +94,98 @@ def peers(tf):
         return {t: DATA[(t, tf)] for t in SYMBOLS if (t, tf) in DATA}
 
 
+def klock(k):
+    with LOCK:
+        return KEYLOCKS.setdefault(k, threading.Lock())
+
+
 def ensure(sym, tf, force=False):
-    """Full history for (sym, tf); downloads once, then served from memory."""
+    """Full history for (sym, tf); downloads once (one download per series even when several threads ask), then served from memory."""
     raw = dget((sym, tf))
     if raw is None or force:
-        raw = fetch_data(sym, tf, TF_DAYS[tf], force)
-        dset((sym, tf), raw)
+        with klock((sym, tf)):
+            raw = None if force else dget((sym, tf))
+            if raw is None:
+                raw = fetch_data(sym, tf, TF_DAYS[tf], force)
+                dset((sym, tf), raw)
     return raw
 
 
+def refresh(sym, tf):
+    """Download (first time) and bring (sym, tf) up to the latest candle. Safe to call from many threads."""
+    with klock((sym, tf)):
+        raw = dget((sym, tf))
+        if raw is None:
+            raw = fetch_data(sym, tf, TF_DAYS[tf])
+        dset((sym, tf), update_data(sym, tf, raw))
+
+
+def _fund_one(t):
+    if t not in FUND:
+        try:
+            fd = fetch_funding(t)
+            if fd is not None:
+                FUND[t] = fd
+        except Exception:
+            pass
+
+
 def ensure_peers(tf):
-    for t in SYMBOLS:
-        if dget((t, tf)) is None:
-            try:
-                dset((t, tf), fetch_data(t, tf, TF_DAYS[tf]))
-            except Exception as e:
-                log.warning("peer %s %s: %s", t, tf, e)
-    for t in SYMBOLS:
-        if t not in FUND:
-            try:
-                fd = fetch_funding(t)
-                if fd is not None:
-                    FUND[t] = fd
-            except Exception:
-                pass
+    """All coins of one timeframe, downloaded at the same time (was one after the other)."""
+    def one(t):
+        try:
+            ensure(t, tf)
+        except Exception as e:
+            log.warning("peer %s %s: %s", t, tf, e)
+    with ThreadPoolExecutor(max_workers=len(SYMBOLS)) as ex:
+        list(ex.map(one, SYMBOLS))
+        list(ex.map(_fund_one, SYMBOLS))
+
+
+def progress(text):
+    """Status line the page shows while a job runs (only from the job's own thread)."""
+    jid = getattr(_TL, "jid", None)
+    if jid:
+        with JOBS_LOCK:
+            if jid in JOBS:
+                JOBS[jid]["msg"] = text
+
+
+def warm_tfs():
+    cfg = PAPER.paper.cfg
+    tfs = ["1h"] + (list(cfg.get("auto_tfs") or []) if cfg.get("tf") == "auto" else [cfg.get("tf")])
+    return [t for i, t in enumerate(tfs) if t in MODES and t not in tfs[:i]]
+
+
+def warmup():
+    """At start (and after a source change): load every coin's candles for the timeframes the bot uses, all together,
+    plus one bulk price request. After this PREDICT and the bot find everything ready in memory."""
+    with WARM_LOCK:
+        if WARM["state"] == "running":
+            return
+        tfs = warm_tfs()
+        WARM.update(state="running", done=0, total=len(tfs) * len(SYMBOLS), t0=time.time(), secs=0.0,
+                    source=sources.CFG["source"], errors=[])
+    keys = [(s, tf) for tf in tfs for s in SYMBOLS]
+
+    def one(k):
+        try:
+            refresh(*k)
+        except Exception as e:
+            WARM["errors"].append(f"{k[0].split('/')[0]} {k[1]}: {type(e).__name__}")
+        finally:
+            WARM["done"] += 1
+    try:
+        with ThreadPoolExecutor(max_workers=len(SYMBOLS)) as ex:
+            list(ex.map(one, keys))
+            list(ex.map(_fund_one, SYMBOLS))
+        try:
+            sources.prices(SYMBOLS)
+        except Exception as e:
+            WARM["errors"].append("price: " + type(e).__name__)
+    finally:
+        WARM["secs"] = round(time.time() - WARM["t0"], 1)
+        WARM["state"] = "done" if not WARM["errors"] else "done_with_errors"
 
 
 def grade(r):
@@ -126,16 +204,22 @@ def job(fn):
     """Run fn in a thread; the page polls /api/job/<id>."""
     jid = uuid.uuid4().hex[:10]
     with JOBS_LOCK:
-        JOBS[jid] = {"state": "running", "t": time.time()}
+        JOBS[jid] = {"state": "running", "t": time.time(), "msg": "starting"}
         for k in [k for k, v in JOBS.items() if time.time() - v["t"] > 3600]:
             JOBS.pop(k, None)
 
     def run():
+        _TL.jid = jid
+        with USER_LOCK:
+            USER["n"] += 1                                  # the paper bot steps aside while this runs
         try:
             out = {"state": "done", "result": clean(fn())}
         except Exception as e:
             log.exception("job failed")
             out = {"state": "error", "error": f"{type(e).__name__}: {e}"}
+        finally:
+            with USER_LOCK:
+                USER["n"] -= 1
         with JOBS_LOCK:
             JOBS[jid].update(out)
     threading.Thread(target=run, daemon=True).start()
@@ -163,6 +247,73 @@ def index():
 @app.get("/health")
 def health():
     return jsonify(ok=True, loaded=len(DATA), t=int(time.time()))
+
+
+@app.get("/api/warm")
+def warm_state():
+    w = dict(WARM)
+    if w["state"] == "running":
+        w["secs"] = round(time.time() - w["t0"], 1)
+    return jsonify(w)
+
+
+def source_public():
+    c = sources.CFG
+    return {"source": c["source"], "price_source": c["price_source"], "fallback": c["fallback"],
+            "custom_url": c["custom_url"], "has_cmc_key": bool(c["cmc_key"]),
+            "cmc_hint": ("..." + c["cmc_key"][-4:]) if len(c["cmc_key"]) > 8 else "",
+            "list": sources.LIST, "warm": dict(WARM)}
+
+
+@app.get("/api/source")
+def source_get():
+    return jsonify(source_public())
+
+
+@app.post("/api/source")
+def source_save():
+    b = request.get_json(force=True) or {}
+    old = dict(sources.CFG)
+    new = dict(old)
+    if "source" in b:
+        if b["source"] not in sources.CANDLE_SOURCES:
+            return jsonify(error="this source cannot give candles"), 400
+        new["source"] = b["source"]
+    if "price_source" in b:
+        if b["price_source"] != "same" and b["price_source"] not in sources.PRICE_ORDER:
+            return jsonify(error="unknown price source"), 400
+        new["price_source"] = b["price_source"]
+    if "fallback" in b:
+        new["fallback"] = bool(b["fallback"])
+    if str(b.get("cmc_key") or "").strip():                 # empty = keep the saved key
+        new["cmc_key"] = str(b["cmc_key"]).strip()
+    if "custom_url" in b:
+        u = str(b["custom_url"] or "").strip().rstrip("/")
+        if u and not sources.valid_custom_url(u):
+            return jsonify(error="custom URL must be a public http(s) address"), 400
+        new["custom_url"] = u
+    sources.configure(new)
+    if sources.CFG["source"] != old["source"] or sources.CFG["custom_url"] != old["custom_url"]:
+        t = sources.test(sources.CFG["source"])            # never switch to a source that cannot give candles
+        if t["candles"] is None or any(e.startswith("candles") for e in t["errors"]):
+            sources.configure(old)
+            return jsonify(error="not switched - " + "; ".join(t["errors"] or ["no candles"])), 400
+    save_json(SRC_FILE, dict(sources.CFG))
+    if sources.CFG["source"] != old["source"] or sources.CFG["custom_url"] != old["custom_url"]:
+        with LOCK:                                          # other candles: forget the old series, load the new source
+            DATA.clear()
+        UCACHE.clear()
+        PAPER._mcache.clear()
+        threading.Thread(target=warmup, daemon=True, name="warmup").start()
+    return jsonify(source_public())
+
+
+@app.post("/api/source/test")
+def source_test():
+    src = str((request.get_json(silent=True) or {}).get("source", ""))
+    if src not in [s["id"] for s in sources.LIST]:
+        return jsonify(error="unknown source"), 400
+    return jsonify(clean(sources.test(src)))
 
 
 @app.get("/api/config")
@@ -208,10 +359,13 @@ def predict():
     mode = MODES[tf]
 
     def fn():
+        progress("loading candles of all coins")
         ensure_peers(tf)
+        progress(f"updating {sym.split('/')[0]} to the latest candle")
         raw = update_data(sym, tf, ensure(sym, tf))
         dset((sym, tf), raw)
-        r = predict_now(raw, PROFILES[key], mode, sym, peers(tf), dict(FUND))
+        progress("training the model and predicting (this is the slow part)")
+        r = predict_now(raw, PROFILES[key], mode, sym, peers(tf), dict(FUND), cache=UCACHE, reuse=1)
         if "err" not in r:
             record(sym, tf, mode, key, r)
             LAST["p"] = (sym, mode, key, r)
@@ -225,7 +379,9 @@ def backtest():
     mode = MODES[tf]
 
     def fn():
+        progress("loading candles of all coins")
         ensure_peers(tf)
+        progress("backtesting (walk-forward training, can take a minute)")
         r = run_backtest(ensure(sym, tf), PROFILES[key], mode, sym, peers(tf), dict(FUND))
         if "err" in r:
             return {"r": r}
@@ -245,11 +401,13 @@ def consensus():
 
     def fn():
         out = []
-        for tf in CONSENSUS_TFS:
+        for i, tf in enumerate(CONSENSUS_TFS):
+            progress(f"{tf}: loading candles ({i + 1}/{len(CONSENSUS_TFS)})")
             ensure_peers(tf)
             raw = update_data(sym, tf, ensure(sym, tf))
             dset((sym, tf), raw)
-            r = predict_now(raw, PROFILES[key], MODES[tf], sym, peers(tf), dict(FUND))
+            progress(f"{tf}: training and predicting ({i + 1}/{len(CONSENSUS_TFS)})")
+            r = predict_now(raw, PROFILES[key], MODES[tf], sym, peers(tf), dict(FUND), cache=UCACHE, reuse=1)
             if "err" in r:
                 raise RuntimeError(f"{tf}: {r['err']}")
             out.append({"tf": tf, "mode": MODES[tf]["name"], "r": r})
@@ -267,20 +425,19 @@ def job_state(jid):
 
 def worker():
     """24/7 background loop: keep every coin's 1h data warm (the PAPER, Telegram, news and evaluation loops run in their own threads)."""
+    time.sleep(20)                                          # the start-up warm-up goes first
     while True:
         try:
-            ensure_peers("1h")
-            for s in SYMBOLS:
-                raw = dget((s, "1h"))
-                if raw is not None:
-                    dset((s, "1h"), update_data(s, "1h", raw))
+            with ThreadPoolExecutor(max_workers=len(SYMBOLS)) as ex:
+                list(ex.map(lambda s: dget((s, "1h")) is not None and refresh(s, "1h"), SYMBOLS))
         except Exception:
             log.exception("worker error")
         time.sleep(30)
 
 
 PAPER = PaperRunner(dget, dset, peers, FUND, lambda s, mode, key, r: record(s, mode["tf"], mode, key, r),
-                    notify=lambda text: NOTE.send(text, ttl=OUTBOX_TTL))
+                    notify=lambda text: NOTE.send(text, ttl=OUTBOX_TTL),
+                    user_busy=lambda: USER["n"] > 0, refresh=refresh)
 
 
 @app.get("/api/paper")
@@ -877,6 +1034,7 @@ def start_worker():
     global _started
     if not _started:
         _started = True
+        threading.Thread(target=warmup, daemon=True, name="warmup").start()
         threading.Thread(target=worker, daemon=True, name="worker").start()
         threading.Thread(target=PAPER.loop, daemon=True, name="paper").start()
         threading.Thread(target=NOTE.loop, daemon=True, name="telegram").start()
