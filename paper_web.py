@@ -255,8 +255,11 @@ class PaperRunner:
                 f"{c['sym'].split('/')[0]} {c['tf']} ({c['edge']['score']:+.3f})" for c in cands), tf=cands[0]["tf"])
         for c in cands:
             coin, e = c["sym"].split("/")[0], c["edge"]
-            if e["ev"] <= min_ev:
-                self._th("REJECT", f"{coin} {c['tf']}: EV {e['ev']:+.3f}% is not above the minimum {min_ev:g}% after paper costs", coin, c["tf"])
+            soft = bool(c.get("r", {}).get("soft"))
+            # Soft candidates get a slightly lower EV bar so the web bot can open like the phone paper bot
+            ev_need = min_ev - (0.12 if soft else 0.0)
+            if e["ev"] <= ev_need:
+                self._th("REJECT", f"{coin} {c['tf']}: EV {e['ev']:+.3f}% is not above the minimum {ev_need:g}% after paper costs", coin, c["tf"])
                 skipped += 1
                 continue
             price = None

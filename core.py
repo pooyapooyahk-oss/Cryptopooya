@@ -1302,8 +1302,11 @@ def predict_now(raw, p, mode, sym=None, peers=None, fund=None, cache=None, reuse
     if side == 0 and lite and p.get("f_soft", True):
         d = 1 if cu >= cd else -1
         cc = cu if d == 1 else cd
-        er_ok = (d == 1 and er_ >= -0.001) or (d == -1 and er_ <= 0.001)
-        if cc >= 0.48 and er_ok and tp_pct >= COST * 0.5:
+        margin = abs(float(cu) - float(cd))
+        # Looser than before: web was stuck at 0 candidates while phone RSI bot traded often.
+        er_ok = (d == 1 and er_ >= -0.004) or (d == -1 and er_ <= 0.004)
+        ok_prob = cc >= 0.44 or (margin >= 0.02 and cc >= 0.40)
+        if ok_prob and er_ok and tp_pct >= COST * 0.2:
             side = d
             soft = True
             reasons = ["soft paper entry (stronger calibrated side)"]

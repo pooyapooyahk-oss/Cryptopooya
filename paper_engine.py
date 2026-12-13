@@ -67,12 +67,12 @@ PAPER_DEFAULTS = dict(
     funding_default=0.01,                     # percent per 8h, used only when real funding data is missing
     max_open=6, max_trades_day=120, daily_loss=8.0, max_dd=25.0,
     size_mode="risk", margin_pct=10.0, min_notional=5.0,
-    tf="auto", risk="high", notify=False, sens="turbo", min_ev=-0.08,
+    tf="auto", risk="high", notify=False, sens="turbo", min_ev=-0.20,
     auto_tfs=["5m", "15m", "30m", "1h"],      # timeframes the AUTO mode may choose from
     be_at=1.0, trail_r=1.0, max_hold_x=3.0,   # breakeven trigger (R), trailing distance (R), max hold x horizon
     # entry filters (True = ON = stricter). Toggle in SETTINGS.
-    f_top=True, f_er=True, f_regime=True, f_cost=True, f_ev=True,
-    f_soft=True, f_stale=True, f_liq=True)
+    f_top=False, f_er=True, f_regime=False, f_cost=False, f_ev=False,
+    f_soft=True, f_stale=False, f_liq=True)
 
 PAPER_LIMITS = {
     "leverage": (1, 125), "start_balance": (10, 1e7), "taker_fee": (0, 0.5), "maker_fee": (-0.05, 0.5),
@@ -105,7 +105,7 @@ PAPER_PRESETS = {          # one tap = how often the bot is allowed to trade (po
     "careful":  dict(sens="strict", auto_tfs=["15m", "30m", "1h", "4h"], max_open=3, max_trades_day=20, min_ev=0.0),
     "balanced": dict(sens="normal", auto_tfs=["15m", "30m", "1h", "4h"], max_open=4, max_trades_day=40, min_ev=-0.02),
     "active":   dict(sens="relaxed", auto_tfs=["5m", "15m", "30m", "1h"], max_open=6, max_trades_day=100, min_ev=-0.05),
-    "turbo":    dict(sens="turbo", auto_tfs=["5m", "15m", "30m", "1h"], max_open=8, max_trades_day=250, min_ev=-0.10)}
+    "turbo":    dict(sens="turbo", auto_tfs=["5m", "15m", "30m", "1h"], max_open=10, max_trades_day=300, min_ev=-0.25)}
 
 
 def paper_clean_cfg(cfg):
