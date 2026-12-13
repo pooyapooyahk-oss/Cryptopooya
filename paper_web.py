@@ -6,8 +6,10 @@ from paper_engine import *
 from core import _klines, _to_rows
 log = logging.getLogger("paper")
 SCAN_DELAY_MS = 1500        # wait this long after a candle closes before analysing it (was 3 s / originally 6 s)
-WORKERS = 3                 # coins analysed in parallel
-REUSE = {"1m": 20, "5m": 15, "15m": 10, "30m": 8, "1h": 5}     # bars a trained model may be re-used (others: 3) — more reuse = faster scans
+# Render free ≈ 1 weak CPU: parallel sklearn trains thrash each other (382s stuck). One-at-a-time is faster.
+WORKERS = 1
+# Long reuse: first coin pays train cost; the rest of the scan + later cycles are near-instant.
+REUSE = {"1m": 60, "5m": 48, "15m": 32, "30m": 24, "1h": 16, "4h": 8}
 
 
 class PaperRunner:
@@ -137,7 +139,8 @@ class PaperRunner:
                 except Exception:
                     pass
             return predict_now(raw, paper_profile(key, self.paper.cfg.get("sens", "normal")), MODES[tf], s,
-                               self._peers(tf), dict(self.fund), cache=self._mcache, reuse=REUSE.get(tf, 3))
+                               self._peers(tf), dict(self.fund), cache=self._mcache,
+                               reuse=REUSE.get(tf, 8), max_rows=POOL_PAPER_ROWS, share_tf=True)
         except Exception as e:
             return {"err": f"{type(e).__name__}: {e}"}
 

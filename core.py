@@ -644,6 +644,7 @@ EV_MARGIN = 0.02       # calibrated win probability must beat the break-even lev
 MIN_TRADES = 30        # fewer trades than this cannot earn a PROMISING grade
 FINAL_FRAC = 0.15      # last part of the out-of-sample period is reported separately as a "final test"
 POOL_MAX_ROWS = 24000  # newest rows used for training (all coins pooled)
+POOL_PAPER_ROWS = 6000  # lighter pool for paper scans on weak hosts (Render free)
 REGIME_LO, REGIME_HI = 0.08, 0.97   # ATR percentile band in which signals are allowed
 
 try:
@@ -879,13 +880,15 @@ def fit_gbm(X, y, kind):
         scale = float(y.std()) + 1e-12
         y = y / scale
     if GBM_BACKEND == "sklearn":
+        # fewer trees on small/shared hosts; quality drop is small vs 3–6× speed gain
+        n_iter = 40 if len(X) <= 8000 else 60
         if kind == "clf":
-            mdl = HistGradientBoostingClassifier(max_depth=3, max_iter=80, learning_rate=0.05,
-                                                 min_samples_leaf=100, l2_regularization=1.0, random_state=0)
+            mdl = HistGradientBoostingClassifier(max_depth=3, max_iter=n_iter, learning_rate=0.06,
+                                                 min_samples_leaf=80, l2_regularization=1.0, random_state=0)
             mdl.fit(X, y.astype(int))
         else:
-            mdl = HistGradientBoostingRegressor(max_depth=3, max_iter=80, learning_rate=0.05,
-                                                min_samples_leaf=100, l2_regularization=1.0, random_state=0)
+            mdl = HistGradientBoostingRegressor(max_depth=3, max_iter=n_iter, learning_rate=0.06,
+                                                min_samples_leaf=80, l2_regularization=1.0, random_state=0)
             mdl.fit(X, y)
         return ("sk", mdl, kind, scale)
     return ("lite", fit_stumps(X, y, kind), kind, scale)
@@ -1232,8 +1235,10 @@ def _filter_report(side, ru, rd, er_, cu, cd, mp, p, atr_pct, tp_pct, rank, lo, 
     return {"side": d, "items": out, "atr": atr_pct * 100, "cost_atr": COST / (atr_pct * 100 + 1e-12)}
 
 
-def predict_now(raw, p, mode, sym=None, peers=None, fund=None, cache=None, reuse=0):
-    """Train on all closed history (same routine as the backtest) and predict from the latest closed candle."""
+def predict_now(raw, p, mode, sym=None, peers=None, fund=None, cache=None, reuse=0, max_rows=None, share_tf=False):
+    """Train on all closed history (same routine as the backtest) and predict from the latest closed candle.
+    max_rows: limit pooled training size (paper uses a smaller pool on weak hosts).
+    share_tf: cache key ignores symbol so one train serves every coin on that timeframe (big speed-up)."""
     hz, tfm = mode["hz"], TF_MS[mode["tf"]]
     own, pf, info = build_frames(raw, mode, p, sym, peers, fund)
     last_idx = len(own) - 2 - hz - EMBARGO
@@ -1241,17 +1246,24 @@ def predict_now(raw, p, mode, sym=None, peers=None, fund=None, cache=None, reuse
         return {"err": "not enough data"}
     mp, ck = None, None
     last_t = int(own.iloc[-1]["t"])
+    rows = int(max_rows) if max_rows else POOL_MAX_ROWS
     if cache is not None and reuse > 0:           # re-use a recently trained model (the fit is ~90% of the time)
-        ck = (sym, mode["tf"], tuple(sorted((k, round(float(v), 6)) for k, v in p.items() if isinstance(v, (int, float)))))
+        prof = tuple(sorted((k, round(float(v), 6)) for k, v in p.items() if isinstance(v, (int, float))))
+        # share_tf: one model per (tf, profile) for all coins — correct enough for paper live scans
+        ck = (mode["tf"], prof, rows) if share_tf else (sym, mode["tf"], prof, rows)
         hit = cache.get(ck)
         if hit and 0 <= (last_t - hit[0]) // tfm <= reuse:
             mp = hit[1]
     if mp is None:
-        mp = fit_predictor(pooled_train(own, pf, last_idx), hz, tfm, p)
+        mp = fit_predictor(pooled_train(own, pf, last_idx, max_rows=rows), hz, tfm, p)
         if mp is None:
             return {"err": "not enough data"}
         if ck is not None:
             cache[ck] = (last_t, mp)
+            # keep cache from growing forever on long-running hosts
+            if len(cache) > 40:
+                for old in list(cache.keys())[:-30]:
+                    cache.pop(old, None)
     last = own.iloc[-1]
     ru, rd, er_, cu, cd = predict_with(mp, last[FEATS].values.astype(float).reshape(1, -1))
     ru, rd, er_, cu, cd = float(ru[0]), float(rd[0]), float(er_[0]), float(cu[0]), float(cd[0])
