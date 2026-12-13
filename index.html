@@ -332,5 +332,192 @@ $('nSave').onclick=async()=>{try{await api('/api/news/sources',{rss:$('nRss').va
   pills($('cTfs'),(cfg.candle_tfs||['5m','15m','1h','4h','1d']).map(t=>({k:t,t:t.toUpperCase()})),()=>CS.tf,k=>CS.tf=k,cReset)})();
 addEventListener('resize',()=>{if(!$('pg-candle').hidden)drawC()});
 
+// ================= LANGUAGE (EN / فارسی) =================
+// The page is written in English. In Persian mode every text the page shows (also texts that come from the server)
+// is translated on the fly by this table. Numbers, coin names and tickers stay as they are.
+const LANG=(()=>{try{return localStorage.getItem('lang')||'fa'}catch(e){return 'fa'}})();
+const FA_RX=[ // [regex, replacement] - for texts with numbers inside (applied first)
+ [/Loading market data: (\d+)\/(\d+) series \((\w+)\) ([\d.]+)s - the bot starts analysing when this is done/g,'دانلود داده بازار: $1 از $2 سری ($3) $4 ثانیه - بعد از اتمام، ربات تحلیل را شروع می‌کند'],
+ [/Market data ready: (\d+) series from (\w+) in ([\d.]+)s/g,'داده بازار آماده است: $1 سری از $2 در $3 ثانیه'],
+ [/STAND-IN: (\w+) is not answering/g,'جایگزین فعال: $1 پاسخ نمی‌دهد'],
+ [/- problems: /g,'- مشکل‌ها: '],
+ [/(\d+)\/(\d+) coins done/g,'$1 از $2 ارز انجام شد'],
+ [/today (\d+) trades/g,'امروز $1 معامله'],
+ [/today: (\d+) trades/g,'امروز: $1 معامله'],
+ [/open (\d+)\/(\d+)/g,'باز $1 از $2'],
+ [/(\w+) in (\d+:\d+|\d+h\d+)/g,'$1 تا $2 دیگر'],
+ [/analysed in ([\d.]+)s/g,'تحلیل در $1 ثانیه'],
+ [/(\d+)s ago/g,'$1 ثانیه پیش'],[/(\d+)m ago/g,'$1 دقیقه پیش'],[/([\d.]+)h ago/g,'$1 ساعت پیش'],
+ [/P\(win\) (\d+)% vs break-even (\d+)%/g,'شانس برد $1٪ در برابر سر‌به‌سر $2٪'],
+ [/P\(win\) (\d+)% > break-even (\d+)%/g,'شانس برد $1٪ > سر‌به‌سر $2٪'],
+ [/P\(win\) (\d+)%/g,'شانس برد $1٪'],
+ [/P up (\d+)% \/ down (\d+)%/g,'احتمال بالا $1٪ / پایین $2٪'],
+ [/P up (\d+)%/g,'احتمال صعود $1٪'],[/P down (\d+)%/g,'احتمال نزول $1٪'],
+ [/win chance ([\d.]+)% vs break-even ([\d.]+)%/g,'شانس برد $1٪ در برابر سر‌به‌سر $2٪'],
+ [/break-even/g,'سر‌به‌سر'],
+ [/(\d+) candidate\(s\), (\d+) opened/g,'$1 کاندیدا، $2 باز شد'],
+ [/(\d+) candidate\(s\) · (\d+) opened/g,'$1 کاندیدا · $2 باز شد'],
+ [/(\w+) scan finished in ([\d.]+)s/g,'اسکن $1 در $2 ثانیه تمام شد'],
+ [/(\w+) candle closed - scanning /g,'کندل $1 بسته شد - اسکن: '],
+ [/(\w+) candles downloaded \(([\d.]+)s\)/g,'کندل‌های $1 دانلود شد ($2 ثانیه)'],
+ [/(\w+) analysed in ([\d.]+)s/g,'$1 در $2 ثانیه تحلیل شد'],
+ [/last scan: (\w+) took ([\d.]+)s/g,'آخرین اسکن: $1 در $2 ثانیه'],
+ [/Paper: opened (\d+), skipped (\d+)/g,'ربات: $1 باز شد، $2 رد شد'],
+ [/Paper account reset to ([\d,]+) USDT\./g,'حساب آزمایشی به $1 تتر بازنشانی شد.'],
+ [/Paper: closed (\d+) position\(s\) at market\./g,'ربات: $1 پوزیشن با قیمت بازار بسته شد.'],
+ [/Paper position opened on (\w+)/g,'پوزیشن آزمایشی روی $1 باز شد'],
+ [/Paper: not opened - /g,'ربات: باز نشد - '],
+ [/Trading style set to (\w+): /g,'استایل معاملاتی روی $1 تنظیم شد: '],
+ [/models cached: (\d+)/g,'مدل‌های ذخیره‌شده: $1'],
+ [/(\w+) ×(\d+)/g,'$1 ×$2'],
+ [/Judged: (\d+)\/(\d+) correct/g,'قضاوت‌شده: $1 از $2 درست'],
+ [/Evaluated (\d+)/g,'ارزیابی شد: $1'],
+ [/(\d+) items/g,'$1 خبر'],
+ [/Testing (\w+)/g,'در حال تست $1'],
+ [/BTC price /g,'قیمت BTC '],[/(\d+) candles/g,'$1 کندل'],[/last candle /g,'آخرین کندل '],
+ [/Token saved /g,'توکن ذخیره شد '],[/Key saved /g,'کلید ذخیره شد '],
+ [/Now using: candles from (\w+)( \(stand-in, (\w+) is not answering\))?, prices from (\w+)\./g,(m,a,b,c,d)=>`اکنون: کندل از ${a}`+(b?` (جایگزین، ${c} پاسخ نمی‌دهد)`:'')+`، قیمت از ${d}.`],
+ [/position already open on (\w+)/g,'روی $1 پوزیشن باز وجود دارد'],
+ [/(\w+) signal skipped: /g,'سیگنال $1 رد شد: '],
+ [/timeframe (\w+) paused: (\d+)\+ closed trades and it is losing money/g,'تایم‌فریم $1 متوقف شد: بیش از $2 معامله بسته و ضررده است'],
+ [/(\w+) scan stopped: /g,'اسکن $1 متوقف شد: '],
+ [/not opened - /g,'باز نشد - '],
+ [/no trade \(P up/g,'بدون معامله (احتمال بالا'],
+ [/ranking by score: /g,'رتبه‌بندی بر اساس امتیاز: '],
+ [/is not above the minimum ([\d.\-]+)% after paper costs/g,'بالاتر از حداقل $1٪ بعد از هزینه‌ها نیست'],
+ [/max drawdown ([\d.]+)% reached - press RESUME/g,'حداکثر افت سرمایه ($1٪) رسید - RESUME را بزن'],
+ [/daily loss limit ([\d.]+)% reached - resumes next UTC day/g,'حد ضرر روزانه ($1٪) رسید - روز بعد (UTC) ادامه می‌دهد'],
+ [/leverage ([\d.]+)x too high: liquidation/g,'اهرم $1x خیلی زیاد است: قیمت لیکوئید'],
+ [/is too close to stop/g,'خیلی نزدیک به حد ضرر است'],
+ [/position too small \(([\d.]+) USDT is below the minimum notional\)/g,'پوزیشن خیلی کوچک است ($1 تتر، کمتر از حداقل مجاز)'],
+ [/closed by /g,'بسته شد با '],
+ [/(\d+)s\b/g,'$1ث'],
+];
+const FA={ // phrases (longest first, whole words)
+ 'POOYA CRYPTO LAB':'آزمایشگاه کریپتو پویا','Choose a coin and timeframe.':'ارز و تایم‌فریم را انتخاب کن.',
+ 'ANALYSIS: press ANALYZE & PREDICT':'تحلیل: دکمه تحلیل و پیش‌بینی را بزن','ANALYZE & PREDICT':'تحلیل و پیش‌بینی',
+ 'Hollow candles after the blue line = pattern-only sketch of the next 2 bars (not guaranteed).':'کندل‌های توخالی بعد از خط آبی = طرح الگو برای ۲ کندل بعدی (تضمینی نیست).',
+ 'REFRESH':'بروزرسانی','Loading...':'در حال بارگذاری...','EVALUATE':'ارزیابی','SEND LAST':'ارسال آخرین','SEND SUMMARY':'ارسال خلاصه','CLEAR':'پاک کردن',
+ 'Trading bot (simulation)':'ربات معامله‌گر (شبیه‌سازی)','TRADING STYLE (how often it may trade; position size is unchanged)':'استایل معاملاتی (هرچه فعال‌تر، معامله بیشتر؛ حجم پوزیشن عوض نمی‌شود)',
+ 'RESET ACCOUNT':'بازنشانی حساب','BACKUP':'پشتیبان‌گیری','RESTORE':'بازیابی','TAP AGAIN':'دوباره بزن',
+ 'Data source (candles and prices)':'منبع داده (کندل و قیمت)',
+ 'Where the bot gets its candles and live prices.':'ربات کندل‌ها و قیمت زنده را از اینجا می‌گیرد.',
+ 'Candles of different sources are never mixed (each source has its own saved history).':'کندل‌های منابع مختلف هیچ‌وقت قاطی نمی‌شوند (هر منبع تاریخچهٔ خودش را دارد).',
+ 'Candles + model data':'کندل و داده مدل','Live price of open positions':'قیمت زنده پوزیشن‌های باز',
+ 'Custom URL (only for CUSTOM / when Tabdeal needs another address)':'آدرس دلخواه (فقط برای CUSTOM یا وقتی تبدیل آدرس دیگری می‌خواهد)',
+ 'CoinMarketCap API key (price only)':'کلید API کوین‌مارکت‌کپ (فقط قیمت)','API key (optional)':'کلید API (اختیاری)',
+ 'IF A SOURCE FAILS, SWITCH TO THE NEXT ONE AUTOMATICALLY':'اگر منبعی کار نکرد، خودکار برو سراغ بعدی',
+ 'SAVE SOURCE':'ذخیره منبع','TEST':'تست','Send predictions to a Telegram bot':'ارسال پیش‌بینی‌ها به ربات تلگرام',
+ '1) In Telegram message @BotFather, send /newbot and copy the token.':'۱) در تلگرام به @BotFather پیام بده، /newbot را بفرست و توکن را کپی کن.',
+ '2) Send any message (like /start) to your new bot.':'۲) به ربات جدیدت یک پیام (مثل /start) بفرست.',
+ '3) Paste the token below, press FIND ID, then SAVE and SEND TEST.':'۳) توکن را پایین بچسبان، FIND ID را بزن، بعد ذخیره و ارسال تست.',
+ 'Best practice on Render: set the environment variables TELEGRAM_TOKEN and TELEGRAM_CHAT_ID instead of typing the token here.':'بهترین روش در Render: به‌جای تایپ توکن اینجا، متغیرهای TELEGRAM_TOKEN و TELEGRAM_CHAT_ID را در Render بگذار.',
+ 'FIND ID':'پیدا کردن آیدی','AUTO-SEND WHEN SIGNAL CHANGES':'ارسال خودکار وقتی سیگنال عوض شد','ONLY SEND LONG / SHORT SIGNALS':'فقط سیگنال‌های لانگ / شورت',
+ 'SEND STRONG NEWS ALERTS':'ارسال هشدار خبرهای مهم','SAVE':'ذخیره','SEND TEST':'ارسال تست','Bot token':'توکن ربات',
+ 'PRICE ONLY':'فقط قیمت','SOURCES':'منابع','RSS feeds (one URL per line)':'فیدهای RSS (هر خط یک آدرس)',
+ 'Public Telegram channels (name only, one per line)':'کانال‌های عمومی تلگرام (فقط نام، هر خط یکی)','CRYPTOCOMPARE':'کریپتوکامپر','REDDIT':'ردیت',
+ 'Optional: X API bearer token + usernames (latest post of each, max 20)':'اختیاری: توکن X API + نام کاربری‌ها (آخرین پست هرکدام، حداکثر ۲۰)',
+ 'X API Bearer Token (optional)':'توکن X API (اختیاری)','SAVE & REFRESH':'ذخیره و بروزرسانی',
+ 'Sources are free except X. The model is a word-list heuristic: use it as one input, not as advice. The server refreshes the feed by itself every 5 minutes.':'منابع رایگان‌اند، به‌جز X. مدل فقط بر اساس فهرست کلمات است: یک ورودی کمکی ببین، نه توصیه. سرور هر ۵ دقیقه خودش بروز می‌کند.',
+ 'SCAN NOW':'اسکن فوری','CLOSE ALL':'بستن همه','RESUME':'ادامه','AUTO: ON':'خودکار: روشن','AUTO: OFF':'خودکار: خاموش','AUTO ON':'خودکار روشن','AUTO OFF':'خودکار خاموش',
+ 'Connecting to the bot...':'در حال اتصال به ربات...','OPEN POSITIONS (live prices)':'پوزیشن‌های باز (قیمت زنده)','LIVE FEED':'فید زنده',
+ '(tap a line for the details)':'(برای جزئیات روی هر خط بزن)','Waiting for events...':'منتظر رویداد...','CLOSED TRADES':'معاملات بسته‌شده','EQUITY CURVE':'منحنی سرمایه',
+ 'More: what the bot is analysing right now':'بیشتر: ربات الان چه چیزی را تحلیل می‌کند','WHAT IT IS ANALYSING':'در حال تحلیل','(tap a cell for details)':'(روی خانه بزن)',
+ 'WHAT BLOCKS TRADES RIGHT NOW':'چه چیزی جلوی معامله را می‌گیرد','CANDIDATES (passed the filters)':'کاندیداها (از فیلترها رد شدند)',
+ 'The bot looks at each coin 3 seconds after a candle closes, all coins at the same time.':'ربات ۳ ثانیه بعد از بسته شدن هر کندل، همهٔ ارزها را همزمان بررسی می‌کند.',
+ 'the model wants a trade':'مدل معامله می‌خواهد','Simulation only: no real orders are ever sent.':'فقط شبیه‌سازی: هیچ سفارش واقعی ارسال نمی‌شود.','Not financial advice.':'توصیهٔ مالی نیست.',
+ 'CANDLES':'کندل‌ها','HISTORY':'تاریخچه','SETTINGS':'تنظیمات','NEWS':'اخبار','TRADE':'ترید',
+ 'EQUITY':'سرمایه','RETURN':'بازده','WALLET':'کیف پول','UNREALIZED':'سود/زیان باز','TRADES':'معاملات','WIN RATE':'نرخ برد','PROFIT FACTOR':'پروفیت فکتور','MAX DD':'حداکثر افت','FEES':'کارمزد',
+ 'Trading-bot settings (leverage, fees, timeframes, risk, sensitivity, Telegram open/close alerts) are in the Trading bot section at the top of this page.':'تنظیمات ربات (اهرم، کارمزد، تایم‌فریم، ریسک، حساسیت، هشدار تلگرام) در بخش «ربات معامله‌گر» بالای همین صفحه‌اند.',
+ 'volatility is outside the normal range (too quiet or too wild)':'نوسان خارج از محدودهٔ عادی است (بازار خیلی آرام یا خیلی پرنوسان)',
+ 'expected move disagrees with the stronger side':'حرکت مورد انتظار با طرف قوی‌تر هم‌جهت نیست','signal conditions not met':'شرایط سیگنال برقرار نیست',
+ 'model confidence is below the top':'اطمینان مدل کمتر از برترین','% filter':'٪ فیلتر است','is too small versus trading costs':'نسبت به هزینه‌های معامله خیلی کوچک است',
+ 'target distance':'فاصلهٔ هدف','calibrated win chance':'شانس برد کالیبره‌شده','is below break-even':'کمتر از سر‌به‌سر است',
+ 'not enough edge':'مزیت کافی نیست','EV (paper)':'ارزش مورد انتظار','VOLATILITY':'نوسان','TARGET SIZE':'اندازه هدف','CONFIDENCE':'اطمینان','DIRECTION':'جهت','WIN CHANCE':'شانس برد','match':'هم‌جهت',
+ 'After a change the bot downloads the new source\'s history once. Save first, then press TEST.':'بعد از تغییر، ربات تاریخچهٔ منبع جدید را یک‌بار دانلود می‌کند. اول ذخیره کن، بعد تست را بزن.',
+ "After a change the bot downloads the new source's history once.":'بعد از تغییر، ربات تاریخچهٔ منبع جدید را یک‌بار دانلود می‌کند.','Save first, then press TEST.':'اول ذخیره کن، بعد تست را بزن.',
+ 'Why no trade:':'چرا معامله نشد:','market data':'داده بازار',
+ 'AUTO':'خودکار',
+ // bot settings
+ 'Changes apply from the next scan.':'تغییرات از اسکن بعدی اعمال می‌شود.','Pick at least one auto timeframe':'حداقل یک تایم‌فریم خودکار انتخاب کن',
+ 'Risk (position size per trade)':'ریسک (حجم پوزیشن در هر معامله)','Filter sensitivity (more sensitive = more trades)':'حساسیت فیلتر (حساس‌تر = معامله بیشتر)','Position sizing':'روش تعیین حجم',
+ 'Timeframe':'تایم‌فریم','Auto timeframes':'تایم‌فریم‌های خودکار','TELEGRAM ALERTS ON PAPER OPEN / CLOSE':'هشدار تلگرام هنگام باز و بسته شدن پوزیشن',
+ 'Leverage (x, isolated margin)':'اهرم (x، مارجین ایزوله)','Start balance USDT (applies on RESET)':'موجودی اولیه تتر (با بازنشانی اعمال می‌شود)',
+ 'Taker fee % (market entry, stop, time exit)':'کارمزد تیکر ٪ (ورود بازار، حد ضرر، خروج زمانی)','Maker fee % (take-profit limit)':'کارمزد میکر ٪ (حد سود)',
+ 'Slippage bps per market fill':'لغزش قیمت (bps) در هر معامله بازار','Stop slippage multiplier':'ضریب لغزش حد ضرر','Maintenance margin % (liquidation)':'مارجین نگهداری ٪ (لیکوئید)',
+ 'Default funding % per 8h (no data)':'فاندینگ پیش‌فرض ٪ هر ۸ ساعت (بدون داده)','Min expected value % (0 = only positive; negative = also take slightly negative)':'حداقل ارزش مورد انتظار ٪ (۰ = فقط مثبت؛ منفی = کمی منفی هم قبول)',
+ 'Max open positions':'حداکثر پوزیشن باز','Max new trades per UTC day':'حداکثر معامله جدید در روز (UTC)','Daily loss limit % (pauses entries)':'حد ضرر روزانه ٪ (ورود را متوقف می‌کند)',
+ 'Max drawdown % (pauses until RESUME)':'حداکثر افت سرمایه ٪ (تا زدن RESUME متوقف)','Margin % of equity (margin sizing only)':'مارجین ٪ از سرمایه (فقط حالت مارجین)',
+ 'Move stop to breakeven after +R (0 = off)':'انتقال حد ضرر به سر‌به‌سر بعد از +R (۰ = خاموش)','Trailing stop distance in R (0 = breakeven only)':'فاصله حد ضرر متحرک (R) (۰ = فقط سر‌به‌سر)',
+ 'Max hold x horizon while in profit (1 = no extension)':'حداکثر نگهداری (ضرب افق) در سود (۱ = بدون تمدید)',
+ 'CAREFUL: strict filters, slow timeframes (15m-4h), few trades.':'محتاط: فیلتر سخت، تایم‌فریم کند (۱۵ دقیقه تا ۴ ساعت)، معامله کم.',
+ 'BALANCED: normal filters, 15m-4h.':'متعادل: فیلتر معمولی، ۱۵ دقیقه تا ۴ ساعت.',
+ 'ACTIVE: relaxed filters, 5m-1h, up to 5 positions: clearly more trades.':'فعال: فیلتر ملایم، ۵ دقیقه تا ۱ ساعت، تا ۵ پوزیشن: معامله بیشتر.',
+ 'TURBO: loosest filters, 5m-1h, also takes slightly negative-EV signals: many trades, lower quality. Judge it by PROFIT FACTOR after 30+ trades.':'توربو: ملایم‌ترین فیلتر، ۵ دقیقه تا ۱ ساعت، سیگنال‌های کمی منفی هم قبول می‌شوند: معامله زیاد، کیفیت کمتر. بعد از ۳۰+ معامله با پروفیت فکتور قضاوت کن.',
+ 'Custom settings.':'تنظیمات دلخواه.','CAREFUL':'محتاط','BALANCED':'متعادل','ACTIVE':'فعال','TURBO':'توربو',
+ 'VERY STRICT':'خیلی سخت','STRICT':'سخت','NORMAL':'معمولی','RELAXED':'ملایم','LOOSE':'آزاد',
+ 'top-confidence share':'سهم بالاترین اطمینان','win-chance margin':'حاشیه شانس برد','target >=':'هدف ≥','costs':'هزینه‌ها','volatility':'نوسان',
+ 'Backup restored':'پشتیبان بازیابی شد','Bot error: ':'خطای ربات: ','Error: ':'خطا: ',
+ // live
+ 'idle (waiting for the next candle close)':'بیکار (منتظر بسته شدن کندل بعدی)','NOW: ':'الان: ','AUTO timeframe':'تایم‌فریم خودکار','high risk':'ریسک بالا','mid risk':'ریسک متوسط','low risk':'ریسک کم',
+ 'NO TRADE':'بدون معامله','LONG signal':'سیگنال لانگ','SHORT signal':'سیگنال شورت','no trade':'بدون معامله','not analysed yet':'هنوز تحلیل نشده','analysing':'در حال تحلیل',
+ 'LONG':'لانگ','SHORT':'شورت','need':'لازم','Nothing is blocking: waiting for the next scan.':'چیزی مانع نیست: منتظر اسکن بعدی.',
+ 'Loosen it with a more active TRADING STYLE (ACTIVE or TURBO) or add faster timeframes (5m) in SETTINGS > Trading bot.':'برای ملایم‌تر شدن، استایل فعال‌تر (ACTIVE یا TURBO) را انتخاب کن یا تایم‌فریم سریع‌تر (5m) اضافه کن: تنظیمات > ربات معامله‌گر.',
+ 'No open positions.':'پوزیشن بازی نیست.','Nothing yet: turn AUTO on or press SCAN NOW.':'هنوز چیزی نیست: خودکار را روشن کن یا اسکن فوری بزن.',
+ 'WAITING FOR THE NEXT CANDLE':'منتظر کندل بعدی','AUTO IS OFF':'خودکار خاموش است','live':'زنده','offline':'آفلاین',
+ 'thinking about':'در حال بررسی','coins done':'ارز انجام شد','equity':'سرمایه','unrealized':'سود/زیان باز','stop':'حد ضرر','now':'الان','target':'هدف','entry':'ورود',
+ 'time left':'زمان باقی‌مانده','past horizon':'از افق گذشته','stop is trailing (profit protected)':'حد ضرر متحرک است (سود محافظت می‌شود)',
+ 'candidate(s)':'کاندیدا','opened':'باز شد','took':'طول کشید','why:':'دلیل:','hold':'نگهداری','score':'امتیاز',
+ 'LOADING CANDLES':'دانلود کندل','ANALYSING':'تحلیل','LOADING':'بارگذاری','SCAN':'اسکن','SCANNING':'اسکن',
+ 'Paper error: ':'خطای ربات: ','Paper auto-trade ON':'معامله خودکار روشن شد','Paper auto-trade OFF (open positions are still managed)':'معامله خودکار خاموش شد (پوزیشن‌های باز همچنان مدیریت می‌شوند)',
+ 'Paper: scanning all coins now...':'ربات: در حال اسکن همهٔ ارزها...','Paper: a scan is already running.':'ربات: یک اسکن در حال اجراست.','Paper: entries resumed.':'ربات: ورودها ادامه یافت.','Paper settings saved.':'تنظیمات ربات ذخیره شد.',
+ 'loading 5m candles':'دانلود کندل 5m','loading 15m candles':'دانلود کندل 15m','loading 30m candles':'دانلود کندل 30m','loading 1h candles':'دانلود کندل 1h','loading 4h candles':'دانلود کندل 4h',
+ 'LOADING CANDLES':'دانلود کندل‌ها',
+ // events and reasons
+ 'INFO':'اطلاع','CANDIDATE':'کاندیدا','REJECT':'رد','PICK':'انتخاب','MANAGE':'مدیریت','ERROR':'خطا','OPEN':'باز شد','CLOSE':'بسته شد',
+ 'no signal':'سیگنال نیست','max open positions reached':'به حداکثر پوزیشن باز رسیدی','max trades per day reached':'به حداکثر معامله روزانه رسیدی',
+ 'halted: ':'متوقف: ','signal horizon is already over':'افق سیگنال تمام شده','signal is stale (entry would come too late)':'سیگنال کهنه است (ورود دیر می‌شود)',
+ 'price already moved against the signal':'قیمت از قبل خلاف سیگنال رفته','price already moved half-way to the target (too late)':'قیمت نیمه‌راه هدف رفته (دیر شده)',
+ 'invalid stop/target distance':'فاصله حد ضرر/هدف نامعتبر','maintenance margin is too high for this leverage':'مارجین نگهداری برای این اهرم زیاد است',
+ 'liquidation':'لیکوئید','Run PREDICT first (it must be LONG or SHORT), then press TRADE LAST.':'اول پیش‌بینی کن.',
+ 'data error: ':'خطای داده: ','Candle download error: ':'خطای دانلود کندل: ','Analysis error: ':'خطای تحلیل: ','History error: ':'خطای تاریخچه: ','Evaluate error: ':'خطای ارزیابی: ','Save error: ':'خطای ذخیره: ','Source error: ':'خطای منبع: ','News error: ':'خطای اخبار: ',
+ 'Could not save sources: ':'ذخیره منابع ممکن نشد: ','not switched - ':'تغییر نکرد - ',
+ // candles / history / settings
+ 'No judged signals yet — press EVALUATE after each horizon ends.':'هنوز سیگنال قضاوت‌شده‌ای نیست — بعد از پایان هر افق، ارزیابی را بزن.',
+ 'Evaluating open predictions...':'در حال ارزیابی پیش‌بینی‌های باز...','Queued for Telegram.':'برای تلگرام در صف قرار گرفت.','History cleared (bot score kept).':'تاریخچه پاک شد (امتیاز ربات حفظ شد).',
+ 'Set BOTH bot token and chat ID, then SAVE.':'هم توکن و هم آیدی چت را بگذار، بعد ذخیره کن.','Storage: ':'ذخیره‌سازی: ','permanent (Upstash)':'دائمی (Upstash)',
+ 'TEMPORARY - erased on every deploy/restart; set the Upstash variables':'موقت - با هر دیپلوی/ریستارت پاک می‌شود؛ متغیرهای Upstash را بگذار',' - SAVE ERROR ':' - خطای ذخیره ',
+ 'Looking for your chat...':'در حال پیدا کردن چت تو...','Chat ID found. Press SAVE.':'آیدی چت پیدا شد. ذخیره را بزن.','Sending test...':'در حال ارسال تست...','Test message sent.':'پیام تست ارسال شد.',
+ 'leave empty to keep':'برای نگه‌داشتن خالی بگذار','from server env':'از تنظیمات سرور',
+ 'Saved. If the candle source changed, the new history is loading now (see the line under PREDICT).':'ذخیره شد. اگر منبع کندل عوض شده، تاریخچهٔ جدید همین الان در حال دانلود است (خط بالای صفحه ترید).',
+ 'Saving...':'در حال ذخیره...','Fetching news, Reddit, Telegram...':'در حال دریافت اخبار، ردیت و تلگرام...','Sources saved. Refreshing...':'منابع ذخیره شد. در حال بروزرسانی...',
+ 'Evaluating open predictions…':'در حال ارزیابی پیش‌بینی‌های باز…','Loading':'در حال بارگذاری',
+ 'Latest:':'آخرین:','latest CLOSED candle':'آخرین کندل بسته‌شده','loaded':'بارگذاری شد','strength':'قدرت','sketching':'ترسیم','candles':'کندل',
+ 'Also seen:':'همچنین دیده شد:','Pure candlestick-pattern shapes only — not trend/ML and not a guarantee.':'فقط شکل الگوهای کندلی — نه روند/یادگیری ماشین و نه تضمین.',
+ 'Pattern scan':'اسکن الگو','detecting shapes & sketching next candles':'تشخیص الگو و طرح کندل‌های بعدی','Pattern sketch end':'پایان طرح الگو','over next':'در','bars':'کندل بعدی',
+ 'Bot score:':'امتیاز ربات:','hits':'درست','misses':'اشتباه','Saved here:':'ذخیره‌شده:','pending checks:':'بررسی‌های در انتظار:','Judged:':'قضاوت‌شده:','correct':'درست',
+ 'Hide':'پنهان','Show':'نمایش'};
+const FA_KEYS=Object.keys(FA).sort((a,b)=>b.length-a.length);
+const FA_KEY_RX=FA_KEYS.map(k=>{const e=k.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');return [new RegExp((/^\w/.test(k)?'\\b':'')+e+(/\w$/.test(k)?'\\b':''),'g'),FA[k]]});
+function faT(s){if(!/[A-Za-z]{2,}/.test(s))return s;let o=s;for(const [r,t] of FA_RX)o=o.replace(r,t);for(const [r,t] of FA_KEY_RX)o=o.replace(r,t);return o}
+if(LANG=='fa'){
+  document.documentElement.lang='fa';document.documentElement.dir='rtl';
+  const st=document.createElement('style');st.textContent=`html,body{font-family:Vazirmatn,Tahoma,Roboto,system-ui,sans-serif}
+  canvas,svg,.pb,.pbar,.gt,.in,textarea,input,code{direction:ltr}.in,textarea,input{text-align:left}.gt td,.gt th{direction:rtl}.ev,.card,.status,.m,.s,.dl{text-align:right}
+  .gt td.cn{text-align:left}nav button{font-size:10.5px}`;document.head.appendChild(st);
+  let busy=false;
+  const tr=n=>{if(n.nodeType==3){const v=n.nodeValue,t=faT(v);if(t!==v)n.nodeValue=t}
+    else if(n.nodeType==1&&!/^(SCRIPT|STYLE|TEXTAREA)$/.test(n.tagName)){
+      for(const a of ['placeholder','title']){const v=n.getAttribute&&n.getAttribute(a);if(v){const t=faT(v);if(t!==v)n.setAttribute(a,t)}}
+      if(n.tagName=='OPTION'&&0)return;n.childNodes.forEach(tr)}};
+  const run=muts=>{if(busy)return;busy=true;try{if(!muts)tr(document.body);else muts.forEach(m=>{if(m.type=='characterData')tr(m.target);else m.addedNodes.forEach(tr)})}finally{busy=false}};
+  new MutationObserver(run).observe(document.body,{childList:true,subtree:true,characterData:true});
+  addEventListener('DOMContentLoaded',()=>run());run();
+}
+function langBtn(){const b=document.createElement('button');b.className='pill';b.textContent=LANG=='fa'?'EN':'فارسی';
+  b.style.cssText='position:absolute;top:10px;'+(LANG=='fa'?'left':'right')+':10px;flex:none;padding:6px 12px;font-size:12px;z-index:5';
+  b.onclick=()=>{try{localStorage.setItem('lang',LANG=='fa'?'en':'fa')}catch(e){}location.reload()};document.body.appendChild(b)}
+langBtn();
+
 {let t0='L';try{t0=localStorage.getItem('tab')||'L'}catch(e){}if(!PG[t0])t0='L';showTab(t0)}
 </script></body></html>
