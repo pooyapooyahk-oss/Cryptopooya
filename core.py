@@ -1279,8 +1279,20 @@ def predict_now(raw, p, mode, sym=None, peers=None, fund=None, cache=None, reuse
                          np.array([mp["thr_d"]]), np.array([cu]), np.array([cd]),
                          np.array([atr_pct]), np.array([reg]), p)[0])
     tp_pct = p["tp"] * atr_pct * 100
-    fl = _filter_report(side, ru, rd, er_, cu, cd, mp, p, atr_pct, tp_pct, rank_now, reg_lo, reg_hi)
     reasons = []
+    soft = False
+    # Paper live (lite=True): if the strict ensemble filters yield NO TRADE, still allow a soft entry
+    # when the calibrated side is at least a coin-flip and the expected-move is not strongly opposing.
+    # This matches the "trades more often" feel of the Kivy paper tab on phone.
+    if side == 0 and lite:
+        d = 1 if cu >= cd else -1
+        cc = cu if d == 1 else cd
+        er_ok = (d == 1 and er_ >= -0.001) or (d == -1 and er_ <= 0.001)
+        if cc >= 0.48 and er_ok and tp_pct >= COST * 0.5:
+            side = d
+            soft = True
+            reasons = ["soft paper entry (stronger calibrated side)"]
+    fl = _filter_report(side, ru, rd, er_, cu, cd, mp, p, atr_pct, tp_pct, rank_now, reg_lo, reg_hi)
     if side == 0:
         d = 1 if ru >= rd else -1
         rk, thr = (ru, mp["thr_u"]) if d == 1 else (rd, mp["thr_d"])
@@ -1304,8 +1316,8 @@ def predict_now(raw, p, mode, sym=None, peers=None, fund=None, cache=None, reuse
             "tp": price + side * p["tp"] * atr if side else None,
             "base_u": mp["base_u"], "base_d": mp["base_d"],
             "move": tp_pct, "risk": p["risk"], "t": int(last["t"]) + tfm,
-            "reasons": reasons, "filters": fl, "pool": info["n_pool"], "fund": info["fund"], "gbm": GBM_BACKEND,
-            "n_train": mp["n_train"]}
+            "reasons": reasons, "filters": fl, "pool": info["n_pool"], "fund": info["fund"],
+            "gbm": ("lite" if lite else GBM_BACKEND), "soft": soft, "n_train": mp["n_train"]}
 
 
 def fmt_price(v):
