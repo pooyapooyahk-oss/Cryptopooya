@@ -168,6 +168,16 @@ def warmup():
                     source=sources.active(), errors=[])
     keys = [(s, tf) for tf in tfs for s in SYMBOLS]
 
+    def watch():                                              # a source that answers but crawls is as bad as a dead one
+        t0 = WARM["t0"]
+        while WARM["state"] == "running" and WARM["t0"] == t0:
+            time.sleep(5)
+            el, frac = time.time() - t0, WARM["done"] / max(1, WARM["total"])
+            if (el >= 60 and frac < 0.25) or (el >= 120 and frac < 0.6) or (el >= 240 and frac < 1):
+                sources.slow_failover(f"{WARM['done']}/{WARM['total']} series after {el:.0f}s")
+                return
+    threading.Thread(target=watch, daemon=True, name="warmwatch").start()
+
     def one(k):
         try:
             refresh(*k)

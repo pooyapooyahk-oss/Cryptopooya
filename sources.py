@@ -107,7 +107,7 @@ def _std(rows, tf):
             for t, o, h, l, c, v in rows]
 
 
-def _paged(win_fn, tf, start_ms, limit, win=500):
+def _paged(win_fn, tf, start_ms, limit, win=500, alive=None):
     """Sources that answer per time window: walk the windows and return <= limit ascending rows
     (from start_ms on; or the latest `limit` candles when start_ms is None)."""
     tfm = TF_S[tf] * 1000
@@ -116,6 +116,8 @@ def _paged(win_fn, tf, start_ms, limit, win=500):
     lo = now - limit * tfm if latest else int(start_ms)
     out, a, it = {}, lo, 0
     while a <= now and it < 80:
+        if alive and not alive():
+            raise SwitchedAway("source changed")
         b = min(a + win * tfm, now + tfm)
         for r in win_fn(a, b):
             if r[0] >= lo:
@@ -253,6 +255,10 @@ def _cmc_prices(syms):
 
 
 # ---------------- candles ----------------
+def active_peek():
+    return _H["active"] or CFG["source"]
+
+
 def _custom_base():
     u = CFG["custom_url"]
     if not u or not valid_custom_url(u):
@@ -261,6 +267,8 @@ def _custom_base():
 
 
 def _klines_one(src, sym, tf, start_ms, limit):
+    gen0 = _H["gen"]
+    alive = lambda: _H["gen"] == gen0
     if src == "binance":
         return _bn_klines(BINANCE_BASES, "binance", "/api/v3/klines", sym, tf, start_ms, limit)
     if src in ("tabdeal", "custom"):
@@ -272,11 +280,11 @@ def _klines_one(src, sym, tf, start_ms, limit):
     if src == "kucoin":
         if tf not in KU_TYPES:
             raise ValueError(f"kucoin has no {tf} candles")
-        return _std(_paged(_ku_window(sym, tf), tf, start_ms, limit, win=1000), tf)
+        return _std(_paged(_ku_window(sym, tf), tf, start_ms, limit, win=1000, alive=alive), tf)
     if src in UDF_URL:
         if tf not in UDF_RES:
             raise ValueError(f"{src} has no {tf} candles")
-        return _std(_paged(_udf_window(src, sym, tf), tf, start_ms, limit, win=500), tf)
+        return _std(_paged(_udf_window(src, sym, tf), tf, start_ms, limit, win=500, alive=alive), tf)
     raise ValueError("source has no candles: " + str(src))
 
 
@@ -285,7 +293,11 @@ def _klines_one(src, sym, tf, start_ms, limit):
 # tried again. Series of different sources live in different cache files, so nothing is ever mixed.
 CANDLE_ORDER = ["binance", "kucoin", "nobitex", "wallex", "tabdeal"]
 FAILS_TO_SWITCH, RETRY_S = 3, 600
-_H = {"active": None, "until": 0.0, "fails": 0, "log": [], "busy": False}
+_H = {"active": None, "until": 0.0, "fails": 0, "log": [], "busy": False, "gen": 0}
+
+
+class SwitchedAway(Exception):
+    """The source was changed while a long download was running: stop quietly."""
 _hl = threading.Lock()
 ON_SWITCH = None            # app.py sets a function(old, new) that clears memory caches and reloads the candles
 
@@ -301,6 +313,7 @@ def active():
     with _hl:
         if _H["active"] and time.time() >= _H["until"]:
             back, _H["active"], _H["fails"] = _H["active"], None, FAILS_TO_SWITCH - 1   # one failure = switch again
+            _H["gen"] += 1
             _note(f"trying {CFG['source']} again")
         src = _H["active"] or CFG["source"]
     if back and ON_SWITCH:
@@ -320,6 +333,7 @@ def health():
 def reset_health():
     with _hl:
         _H.update(active=None, until=0.0, fails=0)
+        _H["gen"] += 1
 
 
 def _failover(failed):
@@ -336,6 +350,32 @@ def _failover(failed):
     return None
 
 
+def slow_failover(reason):
+    """Called when downloads work but are far too slow: move to the next source that answers. Returns it or None."""
+    with _hl:
+        src = _H["active"] or CFG["source"]
+        if _H["busy"] or not CFG["fallback"]:
+            return None
+        _H["busy"] = True
+    try:
+        nxt = _failover(src)
+        with _hl:
+            if nxt:
+                _H.update(active=nxt, until=time.time() + RETRY_S, fails=0)
+                _H["gen"] += 1
+                _note(f"{src} is too slow ({reason}) - using {nxt} for {RETRY_S // 60} min")
+            else:
+                _note(f"{src} is too slow ({reason}) and no other source works")
+    finally:
+        _H["busy"] = False
+    if nxt and ON_SWITCH:
+        try:
+            ON_SWITCH(src, nxt)
+        except Exception:
+            pass
+    return nxt
+
+
 def klines(sym, tf, start_ms=None, limit=1000, fallback=False):
     """Binance-style rows (ascending) from the active source. After a few failures in a row the next working source
     takes over (this call still raises, the next ones use the new source). fallback=True (display only!) lets Binance
@@ -347,6 +387,8 @@ def klines(sym, tf, start_ms=None, limit=1000, fallback=False):
         return rows
     except Exception as e:
         switch = None
+        if isinstance(e, SwitchedAway):
+            raise
         if CFG["fallback"] and not isinstance(e, ValueError):         # ValueError = "this source has no such timeframe"
             with _hl:
                 _H["fails"] += 1
@@ -360,6 +402,7 @@ def klines(sym, tf, start_ms=None, limit=1000, fallback=False):
                         _H["fails"] = 0
                         if nxt:
                             _H["active"], _H["until"] = nxt, time.time() + RETRY_S
+                            _H["gen"] += 1
                             _note(f"{src} is not answering ({type(e).__name__}) - using {nxt} for {RETRY_S // 60} min")
                             switch = nxt
                         else:
