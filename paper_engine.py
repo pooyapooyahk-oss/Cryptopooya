@@ -19,16 +19,17 @@ SENS_LEVELS = {            # top_x multiplies the "top X% most confident bars" s
     "very_strict": dict(label="VERY STRICT", top_x=0.5, ev_margin=0.04, tp_cost_x=2.0, reg_lo=0.15, reg_hi=0.93),
     "strict":      dict(label="STRICT",      top_x=0.75, ev_margin=0.03, tp_cost_x=1.75, reg_lo=0.10, reg_hi=0.95),
     "normal":      dict(label="NORMAL",      top_x=1.0, ev_margin=0.02, tp_cost_x=1.5, reg_lo=0.08, reg_hi=0.97),
-    "relaxed":     dict(label="RELAXED",     top_x=1.6, ev_margin=0.01, tp_cost_x=1.25, reg_lo=0.04, reg_hi=0.985),
-    "loose":       dict(label="LOOSE",       top_x=2.5, ev_margin=0.0, tp_cost_x=1.0, reg_lo=0.0, reg_hi=1.0),
-    "turbo":       dict(label="TURBO",       top_x=4.0, ev_margin=-0.03, tp_cost_x=0.8, reg_lo=0.0, reg_hi=1.0)}
+    "relaxed":     dict(label="RELAXED",     top_x=2.0, ev_margin=0.0, tp_cost_x=1.1, reg_lo=0.02, reg_hi=0.99),
+    "loose":       dict(label="LOOSE",       top_x=3.0, ev_margin=-0.02, tp_cost_x=0.9, reg_lo=0.0, reg_hi=1.0),
+    "turbo":       dict(label="TURBO",       top_x=5.0, ev_margin=-0.05, tp_cost_x=0.7, reg_lo=0.0, reg_hi=1.0)}
 
 
 def paper_profile(key, sens):
     """Risk profile with the chosen filter sensitivity applied (NORMAL = the original v21 behaviour)."""
     lv = SENS_LEVELS.get(sens) or SENS_LEVELS["normal"]
     p = dict(PROFILES[key])
-    p["top"] = min(0.5, p["top"] * lv["top_x"])
+    # cap raised to 0.60 so high+turbo can actually fire more often (was 0.50)
+    p["top"] = min(0.60, p["top"] * lv["top_x"])
     for k in ("ev_margin", "tp_cost_x", "reg_lo", "reg_hi"):
         p[k] = lv[k]
     return p
@@ -38,7 +39,7 @@ def sens_text(sens):
     lv = SENS_LEVELS.get(sens) or SENS_LEVELS["normal"]
     return (f"top-confidence share x{lv['top_x']:g} | win-chance margin {lv['ev_margin'] * 100:+.0f}pt | "
             f"target >= {lv['tp_cost_x']:g}x costs | volatility {lv['reg_lo'] * 100:.0f}-{lv['reg_hi'] * 100:.1f}%")
-TF_MIN_TRADES = 12         # AUTO mode pauses a timeframe after this many closed trades if it is clearly losing
+TF_MIN_TRADES = 20         # AUTO pauses a TF only after more evidence it is clearly losing (was 12)
 TP_BUF = 0.0002            # a take-profit limit order only fills when price trades 0.02% THROUGH it
 
 PAPER_DEFAULTS = dict(
@@ -47,9 +48,9 @@ PAPER_DEFAULTS = dict(
     slip_bps=3.0, stop_slip_mult=2.0,         # market-order slippage in bps; stops slip this many times more
     mmr=0.5,                                  # maintenance margin, percent of notional
     funding_default=0.01,                     # percent per 8h, used only when real funding data is missing
-    max_open=5, max_trades_day=80, daily_loss=5.0, max_dd=20.0,
+    max_open=6, max_trades_day=120, daily_loss=8.0, max_dd=25.0,
     size_mode="risk", margin_pct=10.0, min_notional=5.0,
-    tf="auto", risk="mid", notify=False, sens="relaxed", min_ev=0.0,
+    tf="auto", risk="high", notify=False, sens="turbo", min_ev=-0.08,
     auto_tfs=["5m", "15m", "30m", "1h"],      # timeframes the AUTO mode may choose from
     be_at=1.0, trail_r=1.0, max_hold_x=3.0)   # breakeven trigger (R), trailing distance (R), max hold x horizon
 
@@ -82,9 +83,9 @@ PAPER_FIELDS = [
 
 PAPER_PRESETS = {          # one tap = how often the bot is allowed to trade (position size/risk is NOT changed)
     "careful":  dict(sens="strict", auto_tfs=["15m", "30m", "1h", "4h"], max_open=3, max_trades_day=20, min_ev=0.0),
-    "balanced": dict(sens="normal", auto_tfs=["15m", "30m", "1h", "4h"], max_open=3, max_trades_day=30, min_ev=0.0),
-    "active":   dict(sens="relaxed", auto_tfs=["5m", "15m", "30m", "1h"], max_open=5, max_trades_day=80, min_ev=0.0),
-    "turbo":    dict(sens="turbo", auto_tfs=["5m", "15m", "30m", "1h"], max_open=5, max_trades_day=200, min_ev=-0.05)}
+    "balanced": dict(sens="normal", auto_tfs=["15m", "30m", "1h", "4h"], max_open=4, max_trades_day=40, min_ev=-0.02),
+    "active":   dict(sens="relaxed", auto_tfs=["5m", "15m", "30m", "1h"], max_open=6, max_trades_day=100, min_ev=-0.05),
+    "turbo":    dict(sens="turbo", auto_tfs=["5m", "15m", "30m", "1h"], max_open=8, max_trades_day=250, min_ev=-0.10)}
 
 
 def paper_clean_cfg(cfg):
@@ -442,17 +443,20 @@ class PaperAccount:
             cfg, tfm = self.cfg, TF_MS[mode["tf"]]
             now = int(time.time() * 1000)
             exit_ms = int(r["t"]) + mode["hz"] * tfm
-            if now >= exit_ms - 120000:
+            # allow entry until 60s before horizon end (was 120s) — less "horizon already over"
+            if now >= exit_ms - 60000:
                 return None, "signal horizon is already over"
-            max_late = mode["hz"] * tfm * 0.5 if late_ok else max(240000, 0.5 * tfm)
+            # more forgiving late window: 75% of horizon (min 5 min); late_ok uses full horizon
+            max_late = mode["hz"] * tfm if late_ok else max(300000, int(0.75 * mode["hz"] * tfm))
             if now - int(r["t"]) > max_late:
                 return None, "signal is stale (entry would come too late)"
             sig_px = float(r["price"])
-            ref = float(ref_price) if ref_price and abs(float(ref_price) / sig_px - 1) < 0.03 else sig_px
+            ref = float(ref_price) if ref_price and abs(float(ref_price) / sig_px - 1) < 0.04 else sig_px
             sl_d0, tp_d0 = abs(sig_px - float(r["sl"])), abs(float(r["tp"]) - sig_px)
-            if side * (ref - sig_px) < -0.5 * sl_d0:                      # price already ran against the signal
+            # allow up to ~70% of SL adverse / ~70% of TP already run (was 50%) so slow scans still enter
+            if side * (ref - sig_px) < -0.70 * sl_d0:
                 return None, "price already moved against the signal"
-            if side * (ref - sig_px) > 0.5 * tp_d0:                       # half of the target is already gone
+            if side * (ref - sig_px) > 0.70 * tp_d0:
                 return None, "price already moved half-way to the target (too late)"
             slip = cfg["slip_bps"] / 1e4
             sslip = slip * cfg["stop_slip_mult"]
@@ -466,7 +470,7 @@ class PaperAccount:
             if 1.0 / lev - mmr <= 0:
                 return None, "maintenance margin is too high for this leverage"
             liq = paper_liq_price(entry, side, lev, mmr)
-            if abs(entry - liq) < 1.25 * sl_dist:
+            if abs(entry - liq) < 1.10 * sl_dist:
                 return None, (f"leverage {lev:g}x too high: liquidation {fmt_price(liq)} is too close to "
                               f"stop {fmt_price(sl)}")
             eq = self.equity()

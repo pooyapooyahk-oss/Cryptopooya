@@ -5,9 +5,9 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from paper_engine import *
 from core import _klines, _to_rows
 log = logging.getLogger("paper")
-SCAN_DELAY_MS = 3000        # wait this long after a candle closes before analysing it (was 6 s)
+SCAN_DELAY_MS = 1500        # wait this long after a candle closes before analysing it (was 3 s / originally 6 s)
 WORKERS = 3                 # coins analysed in parallel
-REUSE = {"1m": 15, "5m": 12, "15m": 8, "30m": 6, "1h": 4}     # bars a trained model may be re-used (others: 3)
+REUSE = {"1m": 20, "5m": 15, "15m": 10, "30m": 8, "1h": 5}     # bars a trained model may be re-used (others: 3) — more reuse = faster scans
 
 
 class PaperRunner:

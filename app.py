@@ -16,7 +16,7 @@ from core import (SYMBOLS, MODES, PROFILES, TF_DAYS, TF_MS, N_CANDLES, CONSENSUS
                   consensus_verdict, make_entry, load_json, save_json, span_short,
                   fetch_klines_custom, candle_end_ms, detect_candle_pattern, analyze_candle_heuristic,
                   CANDLE_TIMEFRAMES, CANDLE_FORECAST_N, HISTORY_SHOWN, OUTBOX_TTL, format_msg, msg_ttl, score_entry,
-                  judge_entry, judge_win, bot_score_label, wilson, fmt_price, tg_send, safe_err)
+                  judge_entry, judge_win, bot_score_label, wilson, fmt_price, tg_send, safe_err, _frame)
 
 app = Flask(__name__, static_folder="static")
 log = logging.getLogger("lab")
@@ -761,10 +761,31 @@ def history_send():
 
 
 # ---------------------------- CANDLES tab ----------------------------
-def closed_candles(sym, tf):
-    df = fetch_klines_custom(sym, tf, 120)
+def closed_candles(sym, tf, min_n=120):
+    """Prefer already-downloaded history in memory/cache so pattern analysis is instant and
+    consistent with the rest of the bot. Only hit the network for a small recent window when
+    nothing is cached yet (avoids the old behaviour of re-fetching 120 candles on every open/analyze)."""
     now_ms = int(time.time() * 1000)
-    return df[[candle_end_ms(t, tf) <= now_ms for t in df["t"]]].reset_index(drop=True)
+    raw = dget((sym, tf))
+    if raw is None or len(raw) < 4:
+        # try disk cache / full download once, then fall back to a light recent fetch
+        try:
+            if has_cache(sym, tf):
+                raw = ensure(sym, tf)
+            else:
+                raw = fetch_klines_custom(sym, tf, max(min_n, 120))
+        except Exception:
+            raw = fetch_klines_custom(sym, tf, max(min_n, 120))
+        if raw is not None and len(raw) >= 4:
+            try:
+                dset((sym, tf), raw)
+            except Exception:
+                pass
+    if raw is None or len(raw) == 0:
+        return _frame([])
+    # keep only closed candles (open time + duration <= now)
+    mask = [candle_end_ms(int(t), tf) <= now_ms for t in raw["t"]]
+    return raw.loc[mask].reset_index(drop=True)
 
 
 def rows(df):
@@ -784,7 +805,9 @@ def pattern_get():
         sym, tf = pat_args(request.args)
         df = closed_candles(sym, tf)
         res = detect_candle_pattern(df)
-        return jsonify(clean({"sym": sym, "tf": tf, "n": len(df), "c": rows(df),
+        # only send the recent window to the browser (full series can be thousands of bars)
+        view = df.tail(80) if len(df) > 80 else df
+        return jsonify(clean({"sym": sym, "tf": tf, "n": len(df), "c": rows(view),
                               "latest": {k: res[k] for k in ("pattern", "bias", "detail", "strength")}}))
     except Exception as e:
         return jsonify(error=f"{type(e).__name__}: {e}"), 500
@@ -809,28 +832,34 @@ def pattern_analyze():
            f"sketching next {n_ahead} bars from classical shapes"]
     if others:
         why.append("also: " + ", ".join(p["pattern"] for p in others[1:3]))
-    entry = {"type": "candle", "sym": sym, "mode": "CANDLE", "name": f"Candle pattern ({tf})", "tf": tf, "hz": int(n_ahead),
-             "risk_key": "pattern", "t": last_t + tfm, "side": side, "p_up": None, "p_dn": None, "er": pct,
-             "price": r["price"], "target": r["projected"], "sl": None, "tp": None, "ret": None, "win": None,
-             "scored": False, "pattern": r["pattern"]["pattern"], "pattern_bias": r["pattern"]["bias"],
-             "trend_return": 0.0, "momentum_return": 0.0, "heuristic_score": r.get("score", 0.0), "strength": strength,
-             "detail": r["pattern"].get("detail", ""), "n_ahead": n_ahead, "reasons": why, "created": time.time()}
-    with HIST_LOCK:
-        if not any(e.get("type") == "candle" and e.get("sym") == sym and e.get("tf") == tf and e.get("t") == entry["t"] for e in HIST):
-            HIST.append(entry)
-            del HIST[:-HISTORY_CAP]
-            save_json("history.json", HIST)
     word = "BULLISH" if side == 1 else "BEARISH" if side == -1 else "NEUTRAL"
-    if NOTE.ready():
-        NOTE.send(f"🕯 Candle pattern forecast\n{sym} | {tf} | closed candles\n"
-                  f"Pattern: {entry['pattern']} ({entry['pattern_bias']}) strength {strength:.0%}\n"
-                  f"Bias: {word} | sketching next {n_ahead} candles from classical shapes\n"
-                  f"Close: {fmt_price(r['price'])} | sketch end ~ {fmt_price(r['projected'])} ({pct:+.3f}%)\n"
-                  "Pattern-only sketch; not a calibrated probability, guarantee, or financial advice.", ttl=OUTBOX_TTL)
-    return jsonify(clean({"sym": sym, "tf": tf, "c": rows(df), "forecast": rows(r["forecast"]), "side": side, "word": word,
+    # Only save meaningful patterns to HISTORY (plain "Bullish/Bearish candle" with low strength is ~coin-flip noise)
+    weak_names = {"Bullish candle", "Bearish candle", "Spinning top", "Doji", "No clear pattern", "Insufficient data"}
+    is_weak = (r["pattern"]["pattern"] in weak_names and strength < 0.55) or strength < 0.40 or side == 0
+    if not is_weak:
+        entry = {"type": "candle", "sym": sym, "mode": "CANDLE", "name": f"Candle pattern ({tf})", "tf": tf, "hz": int(n_ahead),
+                 "risk_key": "pattern", "t": last_t + tfm, "side": side, "p_up": None, "p_dn": None, "er": pct,
+                 "price": r["price"], "target": r["projected"], "sl": None, "tp": None, "ret": None, "win": None,
+                 "scored": False, "pattern": r["pattern"]["pattern"], "pattern_bias": r["pattern"]["bias"],
+                 "trend_return": 0.0, "momentum_return": 0.0, "heuristic_score": r.get("score", 0.0), "strength": strength,
+                 "detail": r["pattern"].get("detail", ""), "n_ahead": n_ahead, "reasons": why, "created": time.time()}
+        with HIST_LOCK:
+            if not any(e.get("type") == "candle" and e.get("sym") == sym and e.get("tf") == tf and e.get("t") == entry["t"] for e in HIST):
+                HIST.append(entry)
+                del HIST[:-HISTORY_CAP]
+                save_json("history.json", HIST)
+        if NOTE.ready():
+            NOTE.send(f"🕯 Candle pattern forecast\n{sym} | {tf} | closed candles\n"
+                      f"Pattern: {entry['pattern']} ({entry['pattern_bias']}) strength {strength:.0%}\n"
+                      f"Bias: {word} | sketching next {n_ahead} candles from classical shapes\n"
+                      f"Close: {fmt_price(r['price'])} | sketch end ~ {fmt_price(r['projected'])} ({pct:+.3f}%)\n"
+                      "Pattern-only sketch; not a calibrated probability, guarantee, or financial advice.", ttl=OUTBOX_TTL)
+    view = df.tail(80) if len(df) > 80 else df
+    return jsonify(clean({"sym": sym, "tf": tf, "c": rows(view), "forecast": rows(r["forecast"]), "side": side, "word": word,
                           "pattern": r["pattern"]["pattern"], "bias": r["pattern"]["bias"], "strength": strength,
                           "n_ahead": n_ahead, "price": r["price"], "projected": r["projected"], "pct": pct,
-                          "also": [f"{p['pattern']} ({p['bias'][:4]})" for p in others[1:4]]}))
+                          "also": [f"{p['pattern']} ({p['bias'][:4]})" for p in others[1:4]],
+                          "saved": not is_weak}))
 
 
 # ---------------------------- SETTINGS tab (Telegram) ----------------------------
